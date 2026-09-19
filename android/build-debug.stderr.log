@@ -1,0 +1,27 @@
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:buildCMakeDebug[arm64-v8a]'.
+> com.android.ide.common.process.ProcessException: ninja: Entering directory `D:\Dev Darshan Project\DevDarshanMobile\android\app\.cxx\Debug\5y3l6e3v\arm64-v8a'
+  [0/2] Re-checking globbed directories...
+  
+  C++ build system [build] failed while executing:
+      @echo off
+      "C:\\Users\\yogpo\\AppData\\Local\\Android\\Sdk\\cmake\\3.22.1\\bin\\ninja.exe" ^
+        -C ^
+        "D:\\Dev Darshan Project\\DevDarshanMobile\\android\\app\\.cxx\\Debug\\5y3l6e3v\\arm64-v8a" ^
+        appmodules ^
+        react_codegen_rngesturehandler_codegen ^
+        react_codegen_rnscreens ^
+        react_codegen_safeareacontext
+    from D:\Dev Darshan Project\DevDarshanMobile\android\app
+  ninja: error: Stat(rngesturehandler_codegen_autolinked_build/CMakeFiles/react_codegen_rngesturehandler_codegen.dir/D_/Dev_Darshan_Project/DevDarshanMobile/node_modules/react-native-gesture-handler/shared/shadowNodes/react/renderer/components/rngesturehandler_codegen/RNGestureHandlerDetectorShadowNode.cpp.o): Filename longer than 260 characters
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1m 31s

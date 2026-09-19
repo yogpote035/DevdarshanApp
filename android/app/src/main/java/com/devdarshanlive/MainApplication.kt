@@ -1,4 +1,4 @@
-package com.devdarshanmobile
+package com.devdarshanlive
 
 import android.app.Application
 import com.facebook.react.PackageList

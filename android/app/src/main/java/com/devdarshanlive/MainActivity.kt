@@ -1,4 +1,4 @@
-package com.devdarshanmobile
+package com.devdarshanlive
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

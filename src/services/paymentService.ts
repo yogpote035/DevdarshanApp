@@ -6,12 +6,14 @@ import { environment } from '../config/environment';
 export async function payForOrder(order: any, user: any) {
   const paymentOrder = order?.order || order;
   const orderId =
+    order?.orderId ||
     paymentOrder?.razorpayOrderId ||
     paymentOrder?.razorpay_order_id ||
     paymentOrder?.order_id ||
     paymentOrder?.id;
   if (!orderId) throw new Error('Missing payment order');
   const amount =
+    order?.amount ||
     paymentOrder.amount ||
     paymentOrder.total_amount ||
     (paymentOrder.total
@@ -19,13 +21,23 @@ export async function payForOrder(order: any, user: any) {
       : undefined);
   if (!amount) throw new Error('Missing payment amount');
   const result = await RazorpayCheckout.open({
-    key: paymentOrder.keyId || paymentOrder.key_id || environment.razorpayKeyId,
+    key:
+      order?.key ||
+      paymentOrder.keyId ||
+      paymentOrder.key_id ||
+      environment.razorpayKeyId,
     amount,
     currency: paymentOrder.currency || 'INR',
     name: 'Dev Darshan Live',
     description: 'Devotional order',
     order_id: orderId,
     prefill: { name: user?.full_name || '', contact: user?.phone || '' },
+    method: {
+      card: true,
+      netbanking: true,
+      upi: true,
+      wallet: true,
+    },
     theme: { color: '#F59E0B' },
   });
   return orderApi.verify({

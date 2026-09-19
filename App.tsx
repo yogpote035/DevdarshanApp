@@ -189,13 +189,20 @@ const AuthBrand = () => {
   );
 };
 const validateDeliveryFields = (fields: any) => {
-  const required = ['name', 'phone', 'address', 'city', 'state', 'postal_code'];
+  const required = ['full_name', 'phone', 'address', 'city', 'state', 'postal_code'];
   const missing = required.find(field => !String(fields[field] || '').trim());
   if (missing) return `Enter your ${missing.replace('_', ' ')}.`;
-  if (!/^\d{10}$/.test(String(fields.phone).replace(/\D/g, '')))
-    return 'Enter a valid 10-digit mobile number.';
+  const name = String(fields.full_name).trim();
+  const phone = String(fields.phone).replace(/[\s-]/g, '');
+  const address = String(fields.address).trim();
+  if (name.length < 2 || name.length > 80 || !/[A-Za-z\u00C0-\uFFFF]/.test(name))
+    return 'Full name must be 2 to 80 characters and include a letter.';
+  if (!/^(?:\+91)?[6-9]\d{9}$/.test(phone))
+    return 'Enter a valid 10-digit Indian mobile number.';
+  if (address.length < 10 || address.length > 300)
+    return 'Full address must be 10 to 300 characters.';
   if (!/^\d{6}$/.test(String(fields.postal_code).trim()))
-    return 'Enter a valid 6-digit PIN code.';
+    return 'Pincode must be exactly 6 digits.';
   return '';
 };
 const apiErrorMessage = (error: any, fallback: string) => {
@@ -1327,7 +1334,7 @@ const Cart = ({ navigation }: any) => {
 };
 const RazorpayCheckoutScreen = ({ navigation }: any) => {
   const [fields, setFields] = useState({
-    name: '',
+    full_name: '',
     phone: '',
     address: '',
     city: '',
@@ -1352,12 +1359,24 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     setLoading(true);
     setError('');
     try {
+      const checkoutPayload = {
+        paymentMode: 'one_time',
+        shipping: {
+          name: fields.full_name,
+          mobile: fields.phone,
+          address: fields.address,
+          city: fields.city,
+          state: fields.state,
+          pincode: fields.postal_code,
+          country: 'India',
+        },
+      };
       const [orderResponse, profileResponse] = await Promise.all([
-        orderApi.create(fields),
+        orderApi.create(checkoutPayload),
         authApi.profile(),
       ]);
       await payForOrder(
-        orderResponse.data?.order || orderResponse.data,
+        orderResponse.data,
         profileResponse.data?.user || profileResponse.data,
       );
       toast('Payment successful');
@@ -2225,6 +2244,7 @@ function AppContent() {
     initializeAds().catch(() => { });
     Keychain.getGenericPassword()
       .then(c => setAuthenticated(!!c))
+      .catch(() => setAuthenticated(false))
       .finally(() => setReady(true));
   }, []);
   useEffect(

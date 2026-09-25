@@ -1,9 +1,11 @@
 import RazorpayCheckout from 'react-native-razorpay';
-import { orderApi } from '../api/client';
-import { subscriptionApi } from '../api/client';
+import { orderApi, productSubscriptionApi, subscriptionApi } from '../api/client';
 import { environment } from '../config/environment';
 
 export async function payForOrder(order: any, user: any) {
+  if (order?.isMock) {
+    throw new Error('Razorpay is not configured on the server. Payment was not started.');
+  }
   const paymentOrder = order?.order || order;
   const orderId =
     order?.orderId ||
@@ -53,6 +55,9 @@ export async function payForSubscription(
   plan: any,
   user: any,
 ) {
+  if (subscription?.isMock) {
+    throw new Error('Razorpay is not configured on the server. Subscription payment was not started.');
+  }
   const paymentSubscription = subscription?.subscription || subscription;
   const subscriptionId =
     paymentSubscription?.razorpaySubscriptionId ||
@@ -62,6 +67,8 @@ export async function payForSubscription(
   if (!subscriptionId) throw new Error('Missing Razorpay subscription');
   const result = await RazorpayCheckout.open({
     key:
+      subscription?.key ||
+      paymentSubscription.key ||
       paymentSubscription.keyId ||
       paymentSubscription.key_id ||
       environment.razorpayKeyId,
@@ -77,4 +84,38 @@ export async function payForSubscription(
     razorpay_signature: result.razorpay_signature,
     plan_id: plan?.id,
   });
+}
+
+export async function payForProductSubscription(
+  orderId: string | number,
+  setup: any,
+  user: any,
+) {
+  if (setup?.isMock) {
+    throw new Error('Razorpay is not configured on the server. Recurring authorization was not started.');
+  }
+  if (!setup?.subscriptionId || !setup?.key) {
+    throw new Error('Missing recurring subscription setup.');
+  }
+  const result = await RazorpayCheckout.open({
+    key: setup.key,
+    subscription_id: setup.subscriptionId,
+    name: 'Dev Darshan Live Store',
+    description: 'Authorize Dev Darshan Premium subscription',
+    prefill: { name: user?.full_name || '', contact: user?.phone || '' },
+    theme: { color: '#F59E0B' },
+  });
+  if (!result?.razorpay_payment_id || !result?.razorpay_signature) {
+    throw new Error('Razorpay did not return recurring authorization details.');
+  }
+  const verification = await productSubscriptionApi.verify({
+    orderId,
+    razorpay_subscription_id: result.razorpay_subscription_id || setup.subscriptionId,
+    razorpay_payment_id: result.razorpay_payment_id,
+    razorpay_signature: result.razorpay_signature,
+  });
+  if (!verification.data?.success) {
+    throw new Error(verification.data?.message || 'Recurring authorization could not be verified.');
+  }
+  return verification;
 }

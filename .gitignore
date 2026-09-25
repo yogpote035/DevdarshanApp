@@ -62,6 +62,15 @@ yarn-error.log
 
 # Temporary files created by Metro to check the health of the file watcher
 .metro-health-check*
+metro*.log
+
+# Local device-test artifacts
+/*.png
+/device-window.xml
+/emails.csv
+/.rn-package-staging/
+/.21st/
+/*.tgz
 
 # testing
 /coverage

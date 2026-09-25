@@ -1,6 +1,9 @@
 import {TestIds} from 'react-native-google-mobile-ads';
 
 export const ads = {
-  bannerId: __DEV__ ? TestIds.BANNER : 'ca-app-pub-REPLACE_WITH_PRODUCTION_BANNER_ID',
+  // These remain Google's safe test units until production unit IDs are supplied.
+  bannerId: TestIds.BANNER,
+  interstitialId: TestIds.INTERSTITIAL,
+  rewardedId: TestIds.REWARDED,
   enabled: true,
 };

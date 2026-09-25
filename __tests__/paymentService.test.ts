@@ -1,0 +1,89 @@
+import RazorpayCheckout from 'react-native-razorpay';
+import { productSubscriptionApi, subscriptionApi } from '../src/api/client';
+import {
+  payForOrder,
+  payForProductSubscription,
+  payForSubscription,
+} from '../src/services/paymentService';
+
+beforeEach(() => jest.clearAllMocks());
+
+test('does not open Razorpay for a backend mock order', async () => {
+  await expect(payForOrder({ isMock: true }, {})).rejects.toThrow('not configured');
+  expect(RazorpayCheckout.open).not.toHaveBeenCalled();
+});
+
+test('does not open Razorpay for a backend mock subscription', async () => {
+  await expect(payForSubscription({ isMock: true }, { id: 2 }, {})).rejects.toThrow('not configured');
+  expect(RazorpayCheckout.open).not.toHaveBeenCalled();
+});
+
+test('uses the public key and subscription ID returned by the backend', async () => {
+  (RazorpayCheckout.open as jest.Mock).mockResolvedValue({
+    razorpay_subscription_id: 'sub_test_123',
+    razorpay_payment_id: 'pay_test_123',
+    razorpay_signature: 'signature',
+  });
+  const verify = jest.spyOn(subscriptionApi, 'verify').mockResolvedValue({ data: { success: true } } as any);
+
+  await payForSubscription(
+    { key: 'rzp_test_from_server', subscription_id: 'sub_test_123' },
+    { id: 2, plan_name: 'Premium' },
+    {},
+  );
+
+  expect(RazorpayCheckout.open).toHaveBeenCalledWith(
+    expect.objectContaining({ key: 'rzp_test_from_server', subscription_id: 'sub_test_123' }),
+  );
+  expect(verify).toHaveBeenCalledWith(expect.objectContaining({
+    razorpay_subscription_id: 'sub_test_123',
+    razorpay_payment_id: 'pay_test_123',
+  }));
+  verify.mockRestore();
+});
+
+test('verifies a product subscription after native authorization', async () => {
+  (RazorpayCheckout.open as jest.Mock).mockResolvedValue({
+    razorpay_subscription_id: 'sub_product_123',
+    razorpay_payment_id: 'pay_product_123',
+    razorpay_signature: 'product_signature',
+  });
+  const verifiedResponse = { data: { success: true, subscription: { id: 4 } } };
+  const verify = jest
+    .spyOn(productSubscriptionApi, 'verify')
+    .mockResolvedValue(verifiedResponse as any);
+
+  const result = await payForProductSubscription(
+    42,
+    { key: 'rzp_test_product_from_server', subscriptionId: 'sub_product_123' },
+    { full_name: 'Devotee', phone: '9876543210' },
+  );
+
+  expect(RazorpayCheckout.open).toHaveBeenCalledWith(
+    expect.objectContaining({
+      key: 'rzp_test_product_from_server',
+      subscription_id: 'sub_product_123',
+      prefill: expect.objectContaining({ name: 'Devotee', contact: '9876543210' }),
+    }),
+  );
+  expect(verify).toHaveBeenCalledWith({
+    orderId: 42,
+    razorpay_subscription_id: 'sub_product_123',
+    razorpay_payment_id: 'pay_product_123',
+    razorpay_signature: 'product_signature',
+  });
+  expect(result).toBe(verifiedResponse);
+  verify.mockRestore();
+});
+
+test('does not open Razorpay or verify a mock product subscription', async () => {
+  const verify = jest.spyOn(productSubscriptionApi, 'verify');
+
+  await expect(
+    payForProductSubscription(42, { isMock: true }, {}),
+  ).rejects.toThrow();
+
+  expect(RazorpayCheckout.open).not.toHaveBeenCalled();
+  expect(verify).not.toHaveBeenCalled();
+  verify.mockRestore();
+});

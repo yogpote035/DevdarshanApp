@@ -2,5 +2,6 @@
 // Never place Razorpay secrets, webhook secrets, JWT secrets, or database credentials here.
 export const environment = {
   apiBaseUrl: 'https://api.devdarshanlive.com/api',
-  razorpayKeyId: 'rzp_test_TPhTdlcHHpGm8G',
+  // Public checkout key only; Razorpay secrets remain on the backend.
+  razorpayKeyId: 'rzp_live_TS16FVvm5hMiBx',
 };

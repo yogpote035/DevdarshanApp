@@ -5,13 +5,23 @@
  * @format
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Animated,
+  DeviceEventEmitter,
+  Easing,
   FlatList,
   Image,
+  Modal,
+  NativeModules,
+  PermissionsAndroid,
+  PanResponder,
+  Platform,
   Pressable,
   ScrollView,
+  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -22,26 +32,35 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createDrawerNavigator } from '@react-navigation/drawer';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { WebView } from 'react-native-webview';
+import Clipboard from '@react-native-clipboard/clipboard';
 import * as Keychain from 'react-native-keychain';
+import { launchImageLibrary } from 'react-native-image-picker';
 import {
   API_BASE_URL,
   authApi,
   contentApi,
   shopApi,
   orderApi,
+  productSubscriptionApi,
   subscriptionApi,
   setUnauthorizedHandler,
   userApi,
 } from './src/api/client';
-import { payForOrder, payForSubscription } from './src/services/paymentService';
+import {
+  payForOrder,
+  payForProductSubscription,
+  payForSubscription,
+} from './src/services/paymentService';
 import {
   BannerAd,
   BannerAdSize,
   testBannerId,
   initializeAds,
+  showInterstitial,
 } from './src/services/adsService';
 
 const colors = {
@@ -49,15 +68,132 @@ const colors = {
   card: '#18181B',
   raised: '#52525B',
   gold: '#F59E0B',
+  live: '#ef4444',
   text: '#F9FAFB',
   muted: '#A1A1AA',
   border: '#3F3F46',
   success: '#22C55E',
 };
 const Stack = createNativeStackNavigator();
-const Tabs = createBottomTabNavigator();
+const ProfileDrawer = createDrawerNavigator();
 const toast = (message: string) =>
   ToastAndroid.show(message, ToastAndroid.SHORT);
+const linking = {
+  prefixes: ['https://devdarshanlive.com', 'https://www.devdarshanlive.com', 'devdarshanlive://'],
+  config: {
+    screens: {
+      Main: '',
+      Video: 'video/:id',
+      Product: 'products/:id',
+      Order: 'orders/:id',
+      Checkout: 'checkout',
+      Notifications: 'notifications',
+      Subscription: 'subscription',
+      Contact: 'contact',
+      Privacy: 'privacy-policy',
+      Terms: 'terms-conditions',
+      Shipping: 'shipping-policy',
+      Refund: 'refund-policy',
+    },
+  },
+};
+const PullRefreshScrollView = ({
+  onRefresh,
+  children,
+  pullStartMinY = 52,
+  pullIndicatorTop = 60,
+  ...props
+}: any) => {
+  const refreshingRef = useRef(false);
+  const scrollY = useRef(0);
+  const containerTop = useRef(0);
+  const containerRef = useRef<React.ElementRef<typeof View>>(null);
+  const gestureStartedAtTop = useRef(false);
+  const pull = useRef(new Animated.Value(0)).current;
+  const refresh = async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    Animated.spring(pull, { toValue: 48, useNativeDriver: true }).start();
+    try {
+      await Promise.all([
+        onRefresh(),
+        new Promise<void>(resolve => setTimeout(resolve, 1200)),
+      ]);
+    } finally {
+      refreshingRef.current = false;
+      Animated.spring(pull, { toValue: 0, useNativeDriver: true }).start();
+    }
+  };
+  const responder = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, gesture) => {
+      const isPull = gestureStartedAtTop.current &&
+        scrollY.current <= 1 &&
+        gesture.dy > 2 &&
+        gesture.dy > Math.abs(gesture.dx);
+      if (isPull) refresh();
+      return isPull;
+    },
+    onPanResponderRelease: () => {
+      gestureStartedAtTop.current = false;
+      if (!refreshingRef.current)
+        Animated.spring(pull, { toValue: 0, useNativeDriver: true }).start();
+    },
+    onPanResponderTerminate: () => {
+      gestureStartedAtTop.current = false;
+      if (!refreshingRef.current)
+        Animated.spring(pull, { toValue: 0, useNativeDriver: true }).start();
+    },
+  })).current;
+  return (
+    <View
+      ref={containerRef}
+      style={styles.pullRefreshContainer}
+      onLayout={() => {
+        containerRef.current?.measureInWindow((_x: number, y: number) => {
+          containerTop.current = y;
+        });
+      }}
+      onTouchStartCapture={event => {
+        gestureStartedAtTop.current =
+          scrollY.current <= 1 &&
+          event.nativeEvent.pageY >= containerTop.current + pullStartMinY;
+      }}
+      {...responder.panHandlers}
+    >
+      <Animated.ScrollView
+        {...props}
+        onScroll={event => {
+          const nextOffset = Math.max(0, event.nativeEvent.contentOffset.y);
+          scrollY.current = nextOffset;
+          props.onScroll?.(event);
+        }}
+        scrollEventThrottle={16}
+        style={props.style}
+      >
+        {children}
+      </Animated.ScrollView>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.pullRefreshIndicator,
+          {
+            top: pullIndicatorTop,
+            opacity: pull.interpolate({
+              inputRange: [0, 10, 28],
+              outputRange: [0, 0, 1],
+              extrapolate: 'clamp',
+            }),
+            transform: [{ translateY: Animated.subtract(pull, 48) }],
+          },
+        ]}
+      >
+        <View style={styles.pullRefreshBubble}>
+          <ActivityIndicator color={colors.gold} />
+        </View>
+      </Animated.View>
+    </View>
+  );
+};
 const Button = ({
   title,
   onPress,
@@ -113,7 +249,7 @@ const PasswordField = ({
     </Pressable>
   </View>
 );
-const Header = ({ title: _title }: any) => {
+const Header = ({ title: _title, onMenu, onLayout }: any) => {
   const navigation = useNavigation<any>();
   const [branding, setBranding] = useState<any>({});
   useEffect(() => {
@@ -126,7 +262,7 @@ const Header = ({ title: _title }: any) => {
   }, []);
   const siteName = branding.site_name || 'Dev Darshan Live';
   return (
-    <View style={styles.headerRow}>
+    <View style={styles.headerRow} onLayout={onLayout}>
       <View style={styles.brand}>
         {branding.logo ? (
           <Image
@@ -141,6 +277,15 @@ const Header = ({ title: _title }: any) => {
         </Text>
       </View>
       <View style={styles.headerActions}>
+        {onMenu && (
+          <Pressable
+            onPress={onMenu}
+            accessibilityLabel="Open profile menu"
+            style={[styles.notificationButton, styles.firstHeaderAction]}
+          >
+            <MaterialIcons name="menu" size={24} color={colors.muted} />
+          </Pressable>
+        )}
         <Pressable
           onPress={() => navigation.navigate('Notifications')}
           accessibilityLabel="Notifications"
@@ -209,14 +354,47 @@ const apiErrorMessage = (error: any, fallback: string) => {
   const response = error?.response?.data;
   return response?.message || response?.errors?.[0]?.msg || fallback;
 };
+const orderAmount = (order: any) => Number(
+  order?.paid_amount ??
+  order?.total_amount ??
+  order?.grand_total ??
+  order?.total ??
+  order?.amount ??
+  order?.subtotal ??
+  0,
+);
+const shouldShowFreeUserAds = async () => {
+  try {
+    const [profileResponse, settingsResponse] = await Promise.all([
+      authApi.profile(),
+      contentApi.settings(),
+    ]);
+    const user = profileResponse.data?.user;
+    const settings = settingsResponse.data?.settings;
+    const isPremium = Number(user?.plan_id || 1) > 1 &&
+      !!user?.subscription_expiry &&
+      new Date(user.subscription_expiry).getTime() > Date.now();
+    return !isPremium && Number(settings?.free_user_ads_enabled) === 1;
+  } catch {
+    return false;
+  }
+};
+const openVideoWithAd = async (navigation: any, id: any) => {
+  if (!id) return;
+  if (await shouldShowFreeUserAds()) await showInterstitial();
+  navigation.navigate('Video', { id });
+};
 const AdBanner = () => {
   const [showAd, setShowAd] = useState(false);
   useEffect(() => {
-    subscriptionApi.current().then(response => {
-      const subscription = response.data?.subscription;
-      const status = String(subscription?.status || '').toLowerCase();
-      setShowAd(!subscription || ['active', 'authenticated', 'created'].indexOf(status) === -1);
-    }).catch(() => setShowAd(true));
+    Promise.all([authApi.profile(), contentApi.settings()]).then(([profileResponse, settingsResponse]) => {
+      const user = profileResponse.data?.user;
+      const settings = settingsResponse.data?.settings;
+      const isPremium = Number(user?.plan_id || 1) > 1 &&
+        !!user?.subscription_expiry &&
+        new Date(user.subscription_expiry).getTime() > Date.now();
+      setShowAd(!isPremium && Number(settings?.free_user_ads_enabled) === 1);
+    }).catch(() => setShowAd(false));
   }, []);
   if (!showAd) return null;
   return <View style={styles.adBanner}><BannerAd unitId={testBannerId} size={BannerAdSize.BANNER} /></View>;
@@ -226,14 +404,20 @@ const Home = ({ navigation }: any) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
-  const loadFeed = () => {
-    setLoading(true);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const loadFeed = (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
-    contentApi
+    return contentApi
       .home()
       .then(r => setFeed(r.data || {}))
-      .catch(() => setError('Unable to load the devotional feed.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (showLoading) setError('Unable to load the devotional feed.');
+        else toast('Unable to refresh the devotional feed.');
+      })
+      .finally(() => {
+        if (showLoading) setLoading(false);
+      });
   };
   useEffect(() => {
     loadFeed();
@@ -253,19 +437,26 @@ const Home = ({ navigation }: any) => {
   const latestVideos = Array.isArray(feed.latestVideos)
     ? feed.latestVideos
     : [];
-  const openVideo = (item: any) =>
-    navigation.navigate('Video', { id: item.id });
+  const openVideo = (item: any) => openVideoWithAd(navigation, item.id);
   const openBanner = (banner: any) => {
     const match = String(banner.link || '').match(/video\/(\d+)/);
-    if (match) navigation.navigate('Video', { id: match[1] });
+    if (match) openVideoWithAd(navigation, match[1]);
   };
   return (
-    <ScrollView
-      style={styles.screen}
+    <PullRefreshScrollView
+      onRefresh={() => loadFeed(false)}
+      pullStartMinY={headerHeight}
+      pullIndicatorTop={headerHeight + 8}
+      stickyHeaderIndices={[0]}
+      style={[styles.screen, styles.stickyScreen]}
       contentContainerStyle={styles.homeContent}
       showsVerticalScrollIndicator={false}
     >
-      <Header />
+      <Header
+        onLayout={(event: any) =>
+          setHeaderHeight(event.nativeEvent.layout.height)
+        }
+      />
       <AdBanner />
       {loading ? (
         <View style={styles.loading}>
@@ -477,17 +668,17 @@ const Home = ({ navigation }: any) => {
           )}
         </>
       )}
-    </ScrollView>
+    </PullRefreshScrollView>
   );
 };
 const LiveScreen = ({ navigation }: any) => {
   const [streams, setStreams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const loadStreams = () => {
-    setLoading(true);
+  const loadStreams = (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
-    contentApi
+    return contentApi
       .videos({ type: 'live' })
       .then(r => {
         const videos = Array.isArray(r.data?.videos)
@@ -497,15 +688,22 @@ const LiveScreen = ({ navigation }: any) => {
             : [];
         setStreams(videos.filter((item: any) => Number(item.is_live) === 1));
       })
-      .catch(() => setError('Unable to load live channels.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (showLoading) setError('Unable to load live channels.');
+        else toast('Unable to refresh live channels.');
+      })
+      .finally(() => {
+        if (showLoading) setLoading(false);
+      });
   };
   useEffect(() => {
     loadStreams();
   }, []);
   return (
-    <ScrollView
-      style={styles.screen}
+    <PullRefreshScrollView
+      onRefresh={() => loadStreams(false)}
+      stickyHeaderIndices={[0]}
+      style={[styles.screen, styles.stickyScreen]}
       contentContainerStyle={styles.homeContent}
       showsVerticalScrollIndicator={false}
     >
@@ -537,7 +735,7 @@ const LiveScreen = ({ navigation }: any) => {
           {streams.map((item: any) => (
             <Pressable
               key={String(item.id)}
-              onPress={() => navigation.navigate('Video', { id: item.id })}
+              onPress={() => openVideoWithAd(navigation, item.id)}
               style={styles.liveCard}
             >
               <Image
@@ -570,7 +768,7 @@ const LiveScreen = ({ navigation }: any) => {
           ))}
         </View>
       )}
-    </ScrollView>
+    </PullRefreshScrollView>
   );
 };
 const Section = ({ title }: any) => <Text style={styles.section}>{title}</Text>;
@@ -582,14 +780,58 @@ const VideoDetails = ({ route, navigation }: any) => {
   const [favorite, setFavorite] = useState(false);
   const [favoriteLoading, setFavoriteLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [pictureInPicture, setPictureInPicture] = useState(false);
   useEffect(() => {
+    const prepareSubscription = DeviceEventEmitter.addListener(
+      'preparePictureInPicture',
+      () => {
+        setPictureInPicture(true);
+        setFullscreen(false);
+        NativeModules.ScreenOrientation?.setPortrait();
+      },
+    );
+    const subscription = DeviceEventEmitter.addListener(
+      'pictureInPictureChanged',
+      (active: boolean) => {
+        setPictureInPicture(active);
+        if (active) {
+          setFullscreen(false);
+          NativeModules.ScreenOrientation?.setPortrait();
+        }
+      },
+    );
+    const fullscreenSubscription = DeviceEventEmitter.addListener(
+      'openVideoFullscreen',
+      () => {
+        setPictureInPicture(false);
+        NativeModules.ScreenOrientation?.setLandscape();
+        setFullscreen(true);
+      },
+    );
+    return () => {
+      prepareSubscription.remove();
+      subscription.remove();
+      fullscreenSubscription.remove();
+    };
+  }, []);
+  useEffect(() => {
+    NativeModules.ScreenOrientation?.setPictureInPictureEnabled(playing);
+    return () => NativeModules.ScreenOrientation?.setPictureInPictureEnabled(false);
+  }, [playing]);
+  const exitFullscreen = () => {
+    setFullscreen(false);
+    NativeModules.ScreenOrientation?.setPortrait();
+  };
+  useEffect(() => () => NativeModules.ScreenOrientation?.setPortrait(), []);
+  const loadVideo = useCallback((showLoading = true) => {
     if (!videoId) {
       setError('Video ID is missing.');
-      return;
+      return Promise.resolve();
     }
-    setVideo(undefined);
+    if (showLoading) setVideo(undefined);
     setError('');
-    Promise.all([
+    return Promise.all([
       contentApi.video(videoId),
       contentApi.videos(),
       userApi.favorites(),
@@ -624,8 +866,14 @@ const VideoDetails = ({ route, navigation }: any) => {
             .slice(0, 6),
         );
       })
-      .catch(() => setError('Unable to load this darshan.'));
+      .catch(() => {
+        if (showLoading) setError('Unable to load this darshan.');
+        else toast('Unable to refresh this darshan.');
+      });
   }, [videoId]);
+  useEffect(() => {
+    loadVideo();
+  }, [loadVideo]);
   const thumbnail = mediaUrl(video?.thumbnail || video?.thumbnail_url);
   const play = () => {
     if (!video?.embed_url && !video?.youtube_id && !video?.youtube_url) {
@@ -635,19 +883,24 @@ const VideoDetails = ({ route, navigation }: any) => {
     setPlaying(true);
   };
   const youtubeId = video?.youtube_id;
-  const youtubeUrlId = String(video?.youtube_url || '').match(
+  const youtubeUrlId = String(video?.youtube_url || video?.embed_url || '').match(
     /(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([^?&/]+)/i,
   )?.[1];
   const resolvedYoutubeId = youtubeId || youtubeUrlId;
   const playerUrl = resolvedYoutubeId
-    ? `https://www.youtube.com/embed/${resolvedYoutubeId}?autoplay=1&mute=0&controls=0&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&origin=https%3A%2F%2Fdevdarshanlive.com`
+    ? `https://www.youtube.com/embed/${resolvedYoutubeId}?autoplay=1&mute=0&controls=1&fs=1&rel=0&loop=1&playlist=${resolvedYoutubeId}&playsinline=1&iv_load_policy=3&origin=https%3A%2F%2Fdevdarshanlive.com`
     : video?.embed_url || '';
-  const playerSource = resolvedYoutubeId
+  const pictureInPicturePlayerUrl = resolvedYoutubeId
+    ? `https://www.youtube.com/embed/${resolvedYoutubeId}?autoplay=1&mute=0&controls=0&fs=0&rel=0&loop=1&playlist=${resolvedYoutubeId}&playsinline=1&disablekb=1&iv_load_policy=3&origin=https%3A%2F%2Fdevdarshanlive.com`
+    : playerUrl;
+  const createPlayerSource = (url: string) => resolvedYoutubeId
     ? {
-      html: `<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#000;overflow:hidden;}</style></head><body><iframe src="${playerUrl}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>`,
+      html: `<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#000;overflow:hidden;}</style></head><body><iframe src="${url}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>`,
       baseUrl: 'https://devdarshanlive.com/',
     }
-    : { uri: playerUrl };
+    : { uri: url };
+  const playerSource = createPlayerSource(playerUrl);
+  const pictureInPicturePlayerSource = createPlayerSource(pictureInPicturePlayerUrl);
   const toggleFavorite = async () => {
     if (!video?.id || favoriteLoading) return;
     setFavoriteLoading(true);
@@ -663,12 +916,16 @@ const VideoDetails = ({ route, navigation }: any) => {
     }
   };
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.videoContent}
+    <>
+    <PullRefreshScrollView
+      onRefresh={() => loadVideo(false)}
+      stickyHeaderIndices={pictureInPicture ? undefined : [0]}
+      style={[styles.screen, styles.stickyScreen, pictureInPicture && styles.pictureInPictureScreen]}
+      contentContainerStyle={pictureInPicture ? styles.pictureInPictureContent : styles.videoContent}
       showsVerticalScrollIndicator={false}
+      scrollEnabled={!pictureInPicture}
     >
-      <Header />
+      {!pictureInPicture && <Header />}
       {error ? (
         <View style={styles.emptyPanel}>
           <Text style={styles.empty}>{error}</Text>
@@ -681,18 +938,32 @@ const VideoDetails = ({ route, navigation }: any) => {
         </View>
       ) : (
         <>
-          <Pressable onPress={!playing ? play : undefined} style={styles.playerFrame}>
-            {playing ? <WebView source={playerSource} style={styles.playerImage} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled allowsFullscreenVideo mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url.includes('/embed/') || request.url === 'about:blank'} onError={() => toast('This live stream cannot play inside the app')} /> : thumbnail && (
+          <Pressable onPress={!playing ? play : undefined} style={pictureInPicture ? styles.pictureInPictureFrame : styles.playerFrame}>
+            {playing && !fullscreen ? <WebView key={pictureInPicture ? 'pip-player' : 'inline-player'} source={pictureInPicture ? pictureInPicturePlayerSource : playerSource} pointerEvents={pictureInPicture ? 'none' : 'auto'} style={styles.playerImage} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled allowsFullscreenVideo mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url.includes('/embed/') || request.url === 'about:blank'} onError={() => toast('This live stream cannot play inside the app')} /> : thumbnail && (
               <Image source={{ uri: thumbnail }} style={styles.playerImage} />
             )}
             {!playing && <><View style={styles.playerShade} /><View style={styles.playCircle}><MaterialIcons name="play-arrow" size={42} color={colors.text} /></View></>}
-            <View style={styles.playerLive}>
+            {!pictureInPicture && <View style={styles.playerLive}>
               <MaterialIcons name="radio" size={13} color={colors.text} />
               <Text style={styles.playerLiveText}>
                 {Number(video.is_live) === 1 ? 'LIVE' : 'WATCH'}
               </Text>
-            </View>
+            </View>}
+            {playing && !pictureInPicture && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Full screen video"
+                onPress={() => {
+                  NativeModules.ScreenOrientation?.setLandscape();
+                  setFullscreen(true);
+                }}
+                style={styles.playerFullscreenButton}
+              >
+                <MaterialIcons name="fullscreen" size={28} color={colors.text} />
+              </Pressable>
+            )}
           </Pressable>
+          {!pictureInPicture && <>
           <View style={styles.videoTitleRow}>
             <Text style={styles.videoTitle}>{video.title}</Text>
             <Pressable
@@ -755,9 +1026,30 @@ const VideoDetails = ({ route, navigation }: any) => {
               No related videos found in this category.
             </Text>
           )}
+          </>}
         </>
       )}
-    </ScrollView>
+    </PullRefreshScrollView>
+    <Modal
+      visible={fullscreen}
+      animationType="fade"
+      onRequestClose={exitFullscreen}
+      statusBarTranslucent
+    >
+      <StatusBar hidden={fullscreen} />
+      <View style={styles.fullscreenPlayer}>
+        {fullscreen && <WebView source={playerSource} style={styles.fullscreenWebView} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled allowsFullscreenVideo mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url.includes('/embed/') || request.url === 'about:blank'} onError={() => toast('This live stream cannot play inside the app')} />}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Exit full screen"
+          onPress={exitFullscreen}
+          style={styles.fullscreenCloseButton}
+        >
+          <MaterialIcons name="fullscreen-exit" size={30} color={colors.text} />
+        </Pressable>
+      </View>
+    </Modal>
+    </>
   );
 };
 const Contact = () => {
@@ -855,8 +1147,82 @@ const PrivacyScreen = () => <Policy title="Privacy Policy" />;
 const TermsScreen = () => <Policy title="Terms and Conditions" />;
 const ShippingScreen = () => <Policy title="Shipping & Delivery" />;
 const RefundScreen = () => <Policy title="Refund & Cancellation" />;
+const ProfileDrawerContent = ({
+  navigation,
+  stackNavigation,
+  onLogout,
+}: any) => {
+  const navigateTo = (screen: string) => {
+    stackNavigation.navigate(screen);
+    navigation.closeDrawer();
+  };
+  return (
+    <View style={styles.drawerContent}>
+      <Text style={styles.drawerTitle}>Profile menu</Text>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Notifications')}>
+        <MaterialIcons name="notifications-none" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Notifications</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Subscription')}>
+        <MaterialIcons name="workspace-premium" size={21} color={colors.gold} />
+        <Text style={styles.drawerItemText}>Subscription</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Privacy')}>
+        <MaterialIcons name="privacy-tip" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Privacy Policy</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Shipping')}>
+        <MaterialIcons name="local-shipping" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Shipping & Delivery</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Refund')}>
+        <MaterialIcons name="currency-exchange" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Refund & Cancellation</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Terms')}>
+        <MaterialIcons name="description" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Terms and Conditions</Text>
+      </Pressable>
+      <Pressable style={styles.drawerItem} onPress={() => navigateTo('Contact')}>
+        <MaterialIcons name="support-agent" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Contact & Support</Text>
+      </Pressable>
+      <Pressable
+        style={[styles.drawerItem, styles.drawerLogout]}
+        onPress={() => {
+          navigation.closeDrawer();
+          onLogout();
+        }}
+      >
+        <MaterialIcons name="logout" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Logout</Text>
+      </Pressable>
+    </View>
+  );
+};
+// Kept as the full drawer implementation for devices where native drawer scenes render correctly.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const ProfileTab = ({ onLogout, navigation }: any) => (
-  <Profile onLogout={onLogout} navigation={navigation} />
+  <ProfileDrawer.Navigator
+    screenOptions={{ headerShown: false, drawerPosition: 'left' }}
+    drawerContent={({ navigation: drawerNavigation }: any) => (
+      <ProfileDrawerContent
+        navigation={drawerNavigation}
+        stackNavigation={navigation}
+        onLogout={onLogout}
+      />
+    )}
+  >
+    <ProfileDrawer.Screen name="ProfileHome">
+      {({ navigation: drawerNavigation }: any) => (
+        <Profile
+          onLogout={onLogout}
+          navigation={navigation}
+          drawerNavigation={drawerNavigation}
+        />
+      )}
+    </ProfileDrawer.Screen>
+  </ProfileDrawer.Navigator>
 );
 const Products = ({ navigation }: any) => {
   const [items, setItems] = useState<any[]>([]);
@@ -867,8 +1233,10 @@ const Products = ({ navigation }: any) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [addingProduct, setAddingProduct] = useState<number | null>(null);
-  useEffect(() => {
-    Promise.all([
+  const loadProducts = (showLoading = true) => {
+    if (showLoading) setLoading(true);
+    setError('');
+    return Promise.all([
       shopApi.products({ active: true, limit: 20, offset: 0 }),
       shopApi.categories(),
     ])
@@ -888,8 +1256,16 @@ const Products = ({ navigation }: any) => {
               : [],
         );
       })
-      .catch(() => setError('Unable to load products right now.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (showLoading) setError('Unable to load products right now.');
+        else toast('Unable to refresh products.');
+      })
+      .finally(() => {
+        if (showLoading) setLoading(false);
+      });
+  };
+  useEffect(() => {
+    loadProducts();
   }, []);
   const filteredItems = items.filter(item => {
     const query = search.trim().toLowerCase();
@@ -918,8 +1294,10 @@ const Products = ({ navigation }: any) => {
     }
   };
   return (
-    <ScrollView
-      style={styles.screen}
+    <PullRefreshScrollView
+      onRefresh={() => loadProducts(false)}
+      stickyHeaderIndices={[0]}
+      style={[styles.screen, styles.stickyScreen]}
       contentContainerStyle={styles.storeContent}
       showsVerticalScrollIndicator={false}
     >
@@ -1129,7 +1507,7 @@ const Products = ({ navigation }: any) => {
           })}
         </View>
       )}
-    </ScrollView>
+    </PullRefreshScrollView>
   );
 };
 const Product = ({ route }: any) => {
@@ -1214,10 +1592,14 @@ const Cart = ({ navigation }: any) => {
     <View style={styles.screen}>
       <Header title="Cart" />
       {error ? (
-        <View style={styles.emptyPanel}>
-          <Text style={styles.empty}>{error}</Text>
-          <Button title="Try again" onPress={load} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.refreshEmptyContent}
+        >
+          <View style={styles.emptyPanel}>
+            <Text style={styles.empty}>{error}</Text>
+            <Button title="Try again" onPress={load} />
+          </View>
+        </ScrollView>
       ) : (
         <>
           <FlatList
@@ -1342,25 +1724,43 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     postal_code: '',
   });
   const [preview, setPreview] = useState<any>();
+  const [paymentMode, setPaymentMode] = useState<'one_time' | 'subscription_offer'>('one_time');
+  const [recurringConsent, setRecurringConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     orderApi
       .preview()
-      .then(r => setPreview(r.data))
+      .then(r => {
+        setPreview(r.data);
+        const options = r.data?.availablePaymentOptions || [];
+        if (!options.includes('one_time') && options.includes('subscription_offer')) {
+          setPaymentMode('subscription_offer');
+        }
+      })
       .catch(() => setError('Unable to load checkout preview.'));
   }, []);
+  const authorizeRecurringPayment = async (orderId: string | number, user: any) => {
+    const setupResponse = await productSubscriptionApi.setup(orderId);
+    await payForProductSubscription(orderId, setupResponse.data, user);
+  };
   const pay = async () => {
     const validationError = validateDeliveryFields(fields);
     if (validationError) {
       setError(validationError);
       return;
     }
+    if (paymentMode === 'subscription_offer' && !recurringConsent) {
+      setError('Confirm the recurring subscription authorization before continuing.');
+      return;
+    }
     setLoading(true);
     setError('');
+    let paidOfferOrderId: string | number | undefined;
     try {
       const checkoutPayload = {
-        paymentMode: 'one_time',
+        paymentMode,
+        recurringConsent: paymentMode === 'subscription_offer' && recurringConsent,
         shipping: {
           name: fields.full_name,
           mobile: fields.phone,
@@ -1375,24 +1775,49 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         orderApi.create(checkoutPayload),
         authApi.profile(),
       ]);
+      const user = profileResponse.data?.user || profileResponse.data;
       await payForOrder(
         orderResponse.data,
-        profileResponse.data?.user || profileResponse.data,
+        user,
       );
+      const order = orderResponse.data?.order || orderResponse.data;
+      if (paymentMode === 'subscription_offer') {
+        paidOfferOrderId = order?.id;
+        if (!paidOfferOrderId) throw new Error('Paid order ID is missing. Contact support before retrying.');
+        await authorizeRecurringPayment(paidOfferOrderId, user);
+      }
       toast('Payment successful');
       navigation.navigate('Main');
     } catch (e: any) {
+      const resumeOrderId = e.response?.data?.resumeOrderId;
+      if (e.response?.status === 409 && resumeOrderId) {
+        try {
+          const profileResponse = await authApi.profile();
+          await authorizeRecurringPayment(
+            resumeOrderId,
+            profileResponse.data?.user || profileResponse.data,
+          );
+          toast('Recurring payment authorized');
+          navigation.navigate('Main');
+          return;
+        } catch (resumeError: any) {
+          setError(resumeError.response?.data?.message || resumeError.message || 'Unable to resume recurring authorization.');
+          return;
+        }
+      }
       const cancelled = String(
         e?.error?.description || e?.description || e?.message || '',
       )
         .toLowerCase()
         .includes('cancel');
       setError(
-        cancelled
+        paidOfferOrderId
+          ? 'Your ₹1 product payment succeeded, but recurring authorization is still pending. Return to checkout to resume it.'
+          : cancelled
           ? 'Payment cancelled.'
           : e.response?.data?.message || e.message || 'Payment failed.',
       );
-      toast(cancelled ? 'Payment cancelled' : 'Payment failed');
+      toast(paidOfferOrderId ? 'Recurring authorization pending' : cancelled ? 'Payment cancelled' : 'Payment failed');
     } finally {
       setLoading(false);
     }
@@ -1401,6 +1826,55 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     <ScrollView style={styles.screen}>
       <Header title="Checkout" />
       <Text style={styles.subtitle}>Your payment is secured by Razorpay.</Text>
+      {Array.isArray(preview?.availablePaymentOptions) && (
+        <View style={styles.checkoutOptions}>
+          {preview.availablePaymentOptions.map((mode: 'one_time' | 'subscription_offer') => {
+            const selected = paymentMode === mode;
+            const isOffer = mode === 'subscription_offer';
+            return (
+              <Pressable
+                key={mode}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={isOffer ? '₹1 offer with recurring Premium plan' : 'Direct product purchase'}
+                onPress={() => {
+                  setPaymentMode(mode);
+                  if (!isOffer) setRecurringConsent(false);
+                }}
+                style={[styles.checkoutOption, selected && styles.checkoutOptionSelected]}
+              >
+                <View style={styles.checkoutOptionHeader}>
+                  <Text style={styles.checkoutOptionTitle}>{isOffer ? '₹1 offer + Premium plan' : 'Direct purchase'}</Text>
+                  <Text style={styles.checkoutOptionPrice}>₹{Number(isOffer ? preview.offerSubtotal || 1 : preview.total || 0).toFixed(2)}</Text>
+                </View>
+                <Text style={styles.checkoutOptionDescription}>
+                  {isOffer
+                    ? `₹1 now, then ₹${Number(preview?.products?.[0]?.recurringAmount || 0).toFixed(2)} after ${preview?.products?.[0]?.product?.subscription_trial_days || 7} days and each selected plan cycle until cancelled.`
+                    : 'Pay the full product amount once.'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {paymentMode === 'subscription_offer' && (
+        <View style={styles.recurringNotice}>
+          <Text style={styles.recurringNoticeTitle}>Recurring payment authorization</Text>
+          <Text style={styles.recurringNoticeText}>
+            Razorpay may show a separate refundable mandate authorization hold. It is not the ₹1 product charge or the recurring plan amount; Razorpay shows the exact amount.
+          </Text>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: recurringConsent }}
+            accessibilityLabel="Authorize recurring subscription after the introductory period"
+            onPress={() => setRecurringConsent(value => !value)}
+            style={styles.consentRow}
+          >
+            <MaterialIcons name={recurringConsent ? 'check-box' : 'check-box-outline-blank'} size={26} color={colors.gold} />
+            <Text style={styles.consentText}>I understand and authorize recurring charges after the introductory period. I can cancel from My Subscriptions.</Text>
+          </Pressable>
+        </View>
+      )}
       {Object.entries(fields).map(([key, value]) => (
         <TextInput
           key={key}
@@ -1422,10 +1896,12 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       ))}
       <Text style={styles.total}>
         Payable: ₹
-        {preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
+        {paymentMode === 'subscription_offer'
+          ? preview?.offerSubtotal || 1
+          : preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
       </Text>
       <Button
-        title="Pay securely with Razorpay"
+        title={paymentMode === 'subscription_offer' ? 'Pay ₹1 and authorize plan' : 'Pay securely with Razorpay'}
         loading={loading}
         onPress={pay}
       />
@@ -1437,18 +1913,23 @@ const Notifications = () => {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const load = () => {
-    setLoading(true);
+  const load = (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
-    userApi
+    return userApi
       .notifications()
       .then(r =>
         setItems(
           Array.isArray(r.data?.notifications) ? r.data.notifications : [],
         ),
       )
-      .catch(() => setError('Unable to load notifications.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (showLoading) setError('Unable to load notifications.');
+        else toast('Unable to refresh notifications.');
+      })
+      .finally(() => {
+        if (showLoading) setLoading(false);
+      });
   };
   useEffect(() => {
     load();
@@ -1518,10 +1999,14 @@ const Notifications = () => {
           <Text style={styles.muted}>Loading notifications...</Text>
         </View>
       ) : error ? (
-        <View style={styles.emptyPanel}>
-          <Text style={styles.empty}>{error}</Text>
-          <Button title="Try again" onPress={load} />
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.refreshEmptyContent}
+        >
+          <View style={styles.emptyPanel}>
+            <Text style={styles.empty}>{error}</Text>
+            <Button title="Try again" onPress={load} />
+          </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={items}
@@ -1546,23 +2031,38 @@ const Notifications = () => {
 const Subscription = () => {
   const [sub, setSub] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
+  const [productSubscriptions, setProductSubscriptions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const load = () => {
-    setLoading(true);
+  const load = (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError('');
-    Promise.all([subscriptionApi.current(), subscriptionApi.plans()])
-      .then(([currentResponse, plansResponse]) => {
+    return Promise.all([
+      subscriptionApi.current(),
+      subscriptionApi.plans(),
+      productSubscriptionApi.list(),
+    ])
+      .then(([currentResponse, plansResponse, productSubscriptionsResponse]) => {
         setSub(currentResponse.data?.subscription || null);
         setPlans(
           Array.isArray(plansResponse.data?.plans)
             ? plansResponse.data.plans
             : [],
         );
+        setProductSubscriptions(
+          Array.isArray(productSubscriptionsResponse.data?.subscriptions)
+            ? productSubscriptionsResponse.data.subscriptions
+            : [],
+        );
       })
-      .catch(() => setError('Unable to load subscription plans.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (showLoading) setError('Unable to load subscription plans.');
+        else toast('Unable to refresh subscription plans.');
+      })
+      .finally(() => {
+        if (showLoading) setLoading(false);
+      });
   };
   useEffect(() => {
     load();
@@ -1595,7 +2095,7 @@ const Subscription = () => {
   };
   return (
     <ScrollView
-      style={styles.screen}
+      style={[styles.screen, styles.stickyScreen]}
       contentContainerStyle={styles.profileContent}
     >
       {loading ? (
@@ -1642,14 +2142,109 @@ const Subscription = () => {
                 </View>
               ))}
           </View>
+          {productSubscriptions.length > 0 && (
+            <View style={styles.productSubscriptionSection}>
+              <Text style={styles.sectionTitle}>My product subscriptions</Text>
+              {productSubscriptions.map(item => {
+                return (
+                  <View key={String(item.id)} style={styles.planCard}>
+                    <Text style={styles.planName}>{item.Product?.name || 'Product offer plan'}</Text>
+                    <Text style={styles.planDescription}>
+                      Status: {item.status || 'pending'} · ₹{Number(item.recurring_amount || 0).toFixed(2)} recurring
+                      {item.next_charge_at ? ` · Next charge ${new Date(item.next_charge_at).toLocaleDateString('en-IN')}` : ''}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
           <Button title="Refresh status" secondary onPress={load} />
         </>
       )}
     </ScrollView>
   );
 };
-const Profile = ({ onLogout, navigation }: any) => {
+const OrderDetails = ({ route, navigation }: any) => {
+  const [order, setOrder] = useState<any>(null);
+  const [orderedProduct, setOrderedProduct] = useState<any>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    Promise.all([
+      orderApi.get(route.params.id),
+      route.params.productId
+        ? shopApi.product(route.params.productId).catch(() => null)
+        : Promise.resolve(null),
+    ])
+      .then(([orderResponse, productResponse]) => {
+        setOrder(orderResponse.data?.order || orderResponse.data);
+        if (productResponse) setOrderedProduct(productResponse.data?.product || productResponse.data);
+      })
+      .catch(() => setError('Unable to load this order.'));
+  }, [route.params.id, route.params.productId]);
+  const rawLines = order?.items || order?.order_items || order?.OrderItems || [];
+  const lines = rawLines.length
+    ? rawLines.map((line: any, index: number) => index === 0 && orderedProduct && !line.product && !line.Product ? { ...line, product: orderedProduct } : line)
+    : orderedProduct ? [{ product: orderedProduct, quantity: 1 }] : [];
+  const address = order?.shipping_address || order?.delivery_address || order?.address;
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.orderDetailContent}>
+      <View style={styles.detailHeader}>
+        <Pressable onPress={() => navigation.goBack()} accessibilityLabel="Back"><MaterialIcons name="arrow-back" size={25} color={colors.text} /></Pressable>
+        <Text style={styles.detailHeaderTitle}>Order Details</Text>
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : !order ? (
+        <View style={styles.loading}><ActivityIndicator color={colors.gold} /><Text style={styles.muted}>Loading order...</Text></View>
+      ) : <>
+        <View style={styles.orderSummaryCard}>
+          <Text style={styles.profileEyebrow}>ORDER #{order.order_number || order.id}</Text>
+          <Text style={styles.orderDetailTotal}>₹{orderAmount(order).toFixed(2)}</Text>
+          <Text style={styles.orderStatusBadge}>{String(order.status || order.payment_status || 'PAID').toUpperCase()}</Text>
+          <Text style={styles.mediaMetaText}>{order.created_at || order.date || ''}</Text>
+        </View>
+        <Text style={styles.section}>Items</Text>
+        {lines.length ? lines.map((line: any, index: number) => {
+          const product = line.product || line.Product || line;
+          const image = product.image || product.image_url || line.image;
+          return <Pressable key={String(line.id || index)} style={styles.orderLine} onPress={() => product.id && navigation.navigate('Product', { id: product.id })}>
+            <View style={styles.thumbWrap}>{image ? <Image source={{ uri: mediaUrl(image) }} style={styles.thumbImage} /> : <View style={styles.thumbFallback}><MaterialIcons name="shopping-bag" size={20} color={colors.gold} /></View>}</View>
+            <View style={styles.mediaBody}><Text style={styles.mediaTitle}>{product.name || product.title || 'Devotional product'}</Text><Text style={styles.mediaMetaText}>Qty: {line.quantity || 1} · ₹{Number(line.unit_price ?? line.price ?? product.price ?? 0).toFixed(2)}</Text></View>
+            <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
+          </Pressable>;
+        }) : <Text style={styles.muted}>No item information available.</Text>}
+        {(address || order.full_name || order.phone) && <View style={styles.orderAddressCard}>
+          <Text style={styles.profileEyebrow}>DELIVERY DETAILS</Text><Text style={styles.cardTitle}>{order.full_name || order.customer_name || ''}</Text>
+          {!!order.phone && <Text style={styles.muted}>{order.phone}</Text>}
+          {!!address && <Text style={styles.muted}>{typeof address === 'string' ? address : [address.address, address.city, address.state, address.postal_code].filter(Boolean).join(', ')}</Text>}
+        </View>}
+      </>}
+    </ScrollView>
+  );
+};
+
+export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
   const [user, setUser] = useState<any>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileForm, setProfileForm] = useState({ full_name: '', email: '', address: '', current_password: '', password: '' });
+  const openProfileEditor = () => {
+    setProfileForm({ full_name: user?.full_name || '', email: user?.email || '', address: user?.address || '', current_password: '', password: '' });
+    setEditingProfile(true);
+  };
+  const saveProfile = async () => {
+    if (!profileForm.full_name.trim()) return toast('Enter your name');
+    if (profileForm.password && !profileForm.current_password) return toast('Enter your current password');
+    setProfileSaving(true);
+    try {
+      const response = await authApi.updateProfile(profileForm);
+      setUser(response.data.user);
+      setEditingProfile(false);
+      toast('Profile updated');
+    } catch (e: any) {
+      toast(apiErrorMessage(e, 'Unable to update profile.'));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
   const [commission, setCommission] = useState<any>({});
   const [orders, setOrders] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -1657,15 +2252,18 @@ const Profile = ({ onLogout, navigation }: any) => {
   const [activeSection, setActiveSection] = useState('orders');
   const [error, setError] = useState('');
   const [withdrawalAmount, setWithdrawalAmount] = useState('');
+  const [withdrawalMethod, setWithdrawalMethod] = useState<'bank_details' | 'upi_qr'>('bank_details');
   const [withdrawalDetails, setWithdrawalDetails] = useState({
     bank_name: '',
     account_number: '',
     ifsc_code: '',
     account_holder_name: '',
   });
+  const [qrFileName, setQrFileName] = useState('');
+  const [qrAsset, setQrAsset] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [withdrawalOpen, setWithdrawalOpen] = useState(false);
   const [withdrawalLoading, setWithdrawalLoading] = useState(false);
-  const loadProfile = () => {
+  const loadProfile = (showError = true) => {
     setError('');
     return Promise.all([
       authApi.profile(),
@@ -1684,7 +2282,28 @@ const Profile = ({ onLogout, navigation }: any) => {
         ]) => {
           setUser(profileResponse.data?.user || profileResponse.data);
           setCommission(commissionResponse.data || {});
-          setOrders(ordersResponse.data?.orders || ordersResponse.data || []);
+          const orderList = ordersResponse.data?.orders || ordersResponse.data || [];
+          setOrders(orderList);
+          Promise.all(
+            orderList.slice(0, 8).map(async (order: any) => {
+              const detailResponse = await orderApi.get(order.id).catch(() => null);
+              const detail = detailResponse?.data?.order || detailResponse?.data || null;
+              const line = detail?.items?.[0] || detail?.order_items?.[0] || detail?.OrderItems?.[0] || order?.items?.[0] || order?.order_items?.[0] || order?.OrderItems?.[0] || {};
+              const nestedProduct = line?.product || line?.Product || order?.product || order?.Product;
+              const productId = order?.product_id || line?.product_id || nestedProduct?.id;
+              const productResponse = !nestedProduct?.image && productId ? await shopApi.product(productId).catch(() => null) : null;
+              const product = nestedProduct || productResponse?.data?.product || productResponse?.data || null;
+              return { id: order.id, detail, product };
+            }),
+          ).then(details => {
+            const detailsById = new Map(details.map(entry => [String(entry.id), entry]));
+            setOrders((current: any[]) =>
+              current.map(order => {
+                const enriched = detailsById.get(String(order.id));
+                return { ...order, _detail: enriched?.detail || order._detail, _product: enriched?.product || order._product };
+              }),
+            );
+          });
           setHistory(
             historyResponse.data?.history || historyResponse.data || [],
           );
@@ -1693,7 +2312,10 @@ const Profile = ({ onLogout, navigation }: any) => {
           );
         },
       )
-      .catch(() => setError('Unable to load your profile data.'));
+      .catch(() => {
+        if (showError) setError('Unable to load your profile data.');
+        else toast('Unable to refresh your profile.');
+      });
   };
   useEffect(() => {
     loadProfile();
@@ -1719,20 +2341,39 @@ const Profile = ({ onLogout, navigation }: any) => {
       toast('Enter a valid amount within your wallet balance');
       return;
     }
-    if (Object.values(withdrawalDetails).some(value => !value.trim())) {
-      toast('Enter all bank details');
-      return;
-    }
+
     const payload = new FormData();
     payload.append('amount', String(amount));
-    payload.append('payment_method', 'bank_details');
-    Object.entries(withdrawalDetails).forEach(([key, value]) => payload.append(key, value));
+    payload.append('payment_method', withdrawalMethod === 'upi_qr' ? 'qr_code' : withdrawalMethod);
+
+    if (withdrawalMethod === 'upi_qr') {
+      if (!qrAsset) {
+        toast('Upload a UPI QR image before submitting');
+        return;
+      }
+      payload.append('qr_code_image', qrAsset as any);
+    } else {
+      if (Object.values(withdrawalDetails).some(value => !value.trim())) {
+        toast('Enter all bank details');
+        return;
+      }
+      Object.entries(withdrawalDetails).forEach(([key, value]) => payload.append(key, value));
+    }
+
     setWithdrawalLoading(true);
     try {
       await userApi.createWithdrawal(payload);
       toast('Withdrawal request submitted');
       setWithdrawalAmount('');
-      setWithdrawalDetails({ bank_name: '', account_number: '', ifsc_code: '', account_holder_name: '' });
+      setWithdrawalDetails({
+        bank_name: '',
+        account_number: '',
+        ifsc_code: '',
+        account_holder_name: '',
+      });
+      setQrFileName('');
+      setQrAsset(null);
+      setWithdrawalMethod('bank_details');
       setWithdrawalOpen(false);
       await loadProfile();
     } catch (e: any) {
@@ -1748,12 +2389,16 @@ const Profile = ({ onLogout, navigation }: any) => {
         ? history
         : favorites;
   return (
-    <ScrollView
-      style={styles.screen}
+    <View style={styles.mainTabScene}>
+      <View style={styles.profileFixedHeader}>
+        <Header onMenu={() => drawerNavigation.openDrawer()} />
+      </View>
+      <PullRefreshScrollView
+      onRefresh={() => loadProfile(false)}
+      style={styles.profileScroll}
       contentContainerStyle={styles.profileContent}
       showsVerticalScrollIndicator={false}
     >
-      <Header />
       {error && (
         <View style={styles.emptyPanel}>
           <Text style={styles.empty}>{error}</Text>
@@ -1780,6 +2425,28 @@ const Profile = ({ onLogout, navigation }: any) => {
         <Pressable onPress={onLogout} accessibilityLabel="Log out">
           <MaterialIcons name="logout" size={20} color={colors.muted} />
         </Pressable>
+      </View>
+      <View style={[styles.membershipCard, styles.personalDetailsCard]}>
+        <View style={styles.profileDetailsHeader}>
+          <Text style={styles.membershipTitle}>Personal details</Text>
+          <Pressable style={styles.profileEditAction} onPress={() => editingProfile ? setEditingProfile(false) : openProfileEditor()} accessibilityLabel={editingProfile ? 'Cancel editing profile' : 'Edit profile'}>
+            <Text style={styles.profileEditText}>{editingProfile ? 'Cancel' : 'Edit profile'}</Text>
+          </Pressable>
+        </View>
+        {editingProfile && <View style={{ marginTop: 12 }}>
+          <Text style={styles.accountPhone}>Name</Text>
+          <TextInput accessibilityLabel="Name" placeholder="Name" placeholderTextColor={colors.muted} value={profileForm.full_name} onChangeText={full_name => setProfileForm({ ...profileForm, full_name })} maxLength={150} style={styles.input} />
+          <Text style={styles.accountPhone}>Email</Text>
+          <TextInput accessibilityLabel="Email" placeholder="Email" placeholderTextColor={colors.muted} value={profileForm.email} onChangeText={email => setProfileForm({ ...profileForm, email })} keyboardType="email-address" autoCapitalize="none" maxLength={150} style={styles.input} />
+          <Text style={styles.accountPhone}>Mobile number (cannot be changed)</Text>
+          <Text style={[styles.input, { color: colors.muted }]}>{user?.phone || ''}</Text>
+          <Text style={styles.accountPhone}>Address (optional)</Text>
+          <TextInput accessibilityLabel="Address" placeholder="Address" placeholderTextColor={colors.muted} value={profileForm.address} onChangeText={address => setProfileForm({ ...profileForm, address })} maxLength={500} multiline style={styles.input} />
+          <Text style={styles.accountPhone}>New password (optional)</Text>
+          <TextInput accessibilityLabel="New password" placeholder="New password" placeholderTextColor={colors.muted} value={profileForm.password} onChangeText={password => setProfileForm({ ...profileForm, password })} secureTextEntry style={styles.input} />
+          {!!profileForm.password && <><Text style={styles.accountPhone}>Current password</Text><TextInput accessibilityLabel="Current password" placeholder="Current password" placeholderTextColor={colors.muted} value={profileForm.current_password} onChangeText={current_password => setProfileForm({ ...profileForm, current_password })} secureTextEntry style={styles.input} /></>}
+          <Button title={profileSaving ? 'Saving...' : 'Save changes'} onPress={saveProfile} disabled={profileSaving} />
+        </View>}
       </View>
       <View style={styles.membershipCard}>
         <View>
@@ -1809,7 +2476,7 @@ const Profile = ({ onLogout, navigation }: any) => {
             <Text style={styles.balanceText}>
               ₹{Number(balance).toFixed(2)}
             </Text>
-            <Pressable onPress={() => setWithdrawalOpen(value => !value)} style={styles.withdrawButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Withdraw Cash" onPress={() => setWithdrawalOpen(value => !value)} style={styles.withdrawButton}>
               <Text style={styles.withdrawText}>Withdraw Cash ↗</Text>
             </Pressable>
           </View>
@@ -1819,6 +2486,41 @@ const Profile = ({ onLogout, navigation }: any) => {
             <Text style={styles.referralNote}>
               Share this code with friends and earn cash commission.
             </Text>
+            <View style={styles.referralActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy referral code"
+                onPress={() => {
+                  Clipboard.setString(String(referralCode));
+                  toast('Referral code copied');
+                }}
+                android_ripple={{color: 'rgba(255, 159, 10, 0.14)'}}
+                style={({pressed}) => [
+                  styles.referralActionButton,
+                  styles.referralCopyButton,
+                  pressed && styles.referralActionButtonPressed,
+                ]}
+              >
+                <MaterialIcons name="content-copy" size={19} color={colors.gold} />
+                <Text style={[styles.referralActionText, styles.referralCopyText]}>Copy</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share referral code"
+                onPress={() => Share.share({
+                  message: `Join Dev Darshan Live with my referral code ${referralCode}: https://devdarshanlive.com/register?ref=${encodeURIComponent(String(referralCode))}`,
+                }).catch(() => toast('Unable to open sharing'))}
+                android_ripple={{color: 'rgba(24, 24, 27, 0.14)'}}
+                style={({pressed}) => [
+                  styles.referralActionButton,
+                  styles.referralShareButton,
+                  pressed && styles.referralActionButtonPressed,
+                ]}
+              >
+                <MaterialIcons name="share" size={19} color={colors.bg} />
+                <Text style={[styles.referralActionText, styles.referralShareText]}>Share</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
         <View style={styles.referralHistory}>
@@ -1865,7 +2567,94 @@ const Profile = ({ onLogout, navigation }: any) => {
         </View>
         {withdrawalOpen && <View style={styles.withdrawalForm}>
           <TextInput placeholder="Amount" placeholderTextColor={colors.muted} value={withdrawalAmount} onChangeText={setWithdrawalAmount} keyboardType="decimal-pad" style={styles.input} />
-          {Object.keys(withdrawalDetails).map(key => <TextInput key={key} placeholder={key.replace(/_/g, ' ')} placeholderTextColor={colors.muted} value={withdrawalDetails[key as keyof typeof withdrawalDetails]} onChangeText={value => setWithdrawalDetails(current => ({ ...current, [key]: value }))} style={styles.input} />)}
+
+          <Text style={styles.fieldLabel}>PAYOUT METHOD</Text>
+          <View style={styles.paymentMethodRow}>
+            <Pressable
+              onPress={() => setWithdrawalMethod('upi_qr')}
+              style={[
+                styles.paymentMethodButton,
+                withdrawalMethod === 'upi_qr' && styles.paymentMethodButtonActive,
+              ]}
+            >
+              <MaterialIcons name="qr-code-2" size={15} color={colors.text} />
+              <Text style={styles.paymentMethodText}>UPI QR Code</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setWithdrawalMethod('bank_details')}
+              style={[
+                styles.paymentMethodButton,
+                withdrawalMethod === 'bank_details' && styles.paymentMethodButtonActive,
+              ]}
+            >
+              <MaterialIcons name="account-balance" size={15} color={colors.text} />
+              <Text style={styles.paymentMethodText}>Bank Details</Text>
+            </Pressable>
+          </View>
+
+          {withdrawalMethod === 'upi_qr' ? (
+            <>
+              <Text style={styles.fieldLabel}>UPLOAD UPI QR IMAGE</Text>
+              <Pressable
+                onPress={async () => {
+                  try {
+                    if (Platform.OS === 'android' && Number(Platform.Version) <= 32) {
+                      const permission = await PermissionsAndroid.request(
+                        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
+                        {
+                          title: 'Photo access required',
+                          message: 'Allow Dev Darshan Live to select your UPI QR image.',
+                          buttonPositive: 'Allow',
+                          buttonNegative: 'Cancel',
+                        },
+                      );
+                      if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
+                        toast('Photo access is required to upload your QR code.');
+                        return;
+                      }
+                    }
+                    const picked = await launchImageLibrary({ mediaType: 'photo', selectionLimit: 1, includeExtra: true });
+                    if (picked.didCancel) return;
+                    const asset = picked.assets?.[0];
+                    if (picked.errorCode || !asset?.uri) {
+                      toast(picked.errorMessage || 'Unable to choose a QR image');
+                      return;
+                    }
+                    const rawName = asset.fileName || `upi-qr-${Date.now()}.jpg`;
+                    const type = asset.type === 'image/jpg' ? 'image/jpeg' : asset.type || 'image/jpeg';
+                    const name = /\.(jpe?g|png|webp|gif)$/i.test(rawName) ? rawName : `${rawName}.jpg`;
+                    if (!/^image\/(jpeg|png|webp|gif)$/i.test(type) || Number(asset.fileSize || 0) > 5 * 1024 * 1024) {
+                      toast('Choose a JPG, PNG, WebP or GIF image under 5 MB');
+                      return;
+                    }
+                    setQrAsset({ uri: asset.uri, name, type });
+                    setQrFileName(name);
+                    toast('QR image selected');
+                  } catch (pickerError: any) {
+                    toast(pickerError?.message || 'Unable to open your photo library.');
+                  }
+                }}
+                style={[styles.uploadBox, !qrFileName && styles.uploadBoxEmpty]}
+              >
+                <Text style={styles.uploadButtonText}>Choose file</Text>
+                <Text style={styles.uploadFileName}>{qrFileName || 'No file chosen'}</Text>
+              </Pressable>
+              <Text style={styles.helperText}>
+                Please upload a clear screenshot of your GPay, PhonePe, or Paytm QR code.
+              </Text>
+            </>
+          ) : (
+            Object.keys(withdrawalDetails).map(key => (
+              <TextInput
+                key={key}
+                placeholder={key.replace(/_/g, ' ')}
+                placeholderTextColor={colors.muted}
+                value={withdrawalDetails[key as keyof typeof withdrawalDetails]}
+                onChangeText={value => setWithdrawalDetails(current => ({ ...current, [key]: value }))}
+                style={styles.input}
+              />
+            ))
+          )}
           <Button title="Submit withdrawal" loading={withdrawalLoading} onPress={requestWithdrawal} />
         </View>}
       </View>
@@ -1896,74 +2685,126 @@ const Profile = ({ onLogout, navigation }: any) => {
       </View>
       <View style={styles.profileList}>
         {sectionItems.length > 0 ? (
-          sectionItems.slice(0, 8).map((item: any, index: number) => (
-            <View key={String(item.id || index)} style={styles.orderCard}>
-              <View>
-                <Text style={styles.orderTitle}>
-                  {activeSection === 'orders'
-                    ? `Order #${item.order_number || item.id || '—'}`
-                    : item.title ||
-                    item.video?.title ||
-                    item.product?.name ||
-                    'Saved devotional item'}
-                </Text>
-                <Text style={styles.orderDate}>
-                  {item.created_at || item.date || 'Recently updated'}
-                </Text>
-              </View>
-              {activeSection === 'orders' && (
-                <View style={styles.orderRight}>
-                  <Text style={styles.orderStatus}>
-                    {item.status || 'PENDING'}
-                  </Text>
-                  <Text style={styles.orderAmount}>
-                    ₹{item.total || item.grand_total || '0.00'}
-                  </Text>
+          sectionItems.slice(0, 8).map((item: any, index: number) => {
+            const video = item?.video || item?.Video || item?.video_details || {};
+            const orderLine =
+              item?._detail?.items?.[0] ||
+              item?._detail?.order_items?.[0] ||
+              item?._detail?.OrderItems?.[0] ||
+              item?.items?.[0] ||
+              item?.order_items?.[0] ||
+              item?.OrderItems?.[0] ||
+              item?.OrderItem?.[0] ||
+              {};
+            const product =
+              item?._product ||
+              item?.product ||
+              item?.Product ||
+              orderLine?.product ||
+              orderLine?.Product ||
+              {};
+            const imageUri =
+              video?.thumbnail ||
+              video?.thumbnail_url ||
+              video?.thumbnailUrl ||
+              item?.video_thumbnail ||
+              item?.thumbnail_url ||
+              item?.thumbnail ||
+              product?.image ||
+              product?.image_url ||
+              product?.imageUrl ||
+              orderLine?.image ||
+              item?.image_url ||
+              item?.image ||
+              item?.cover ||
+              '';
+            const mediaTitle =
+              item?.title ||
+              video?.title ||
+              product?.name ||
+              product?.title ||
+              orderLine?.name ||
+              item?.name ||
+              'Devotional content';
+            const metaText =
+              activeSection === 'orders'
+                ? item?.created_at || item?.date || 'Recently ordered'
+                : item?.created_at || item?.watched_at || item?.date || 'Recently updated';
+            const amountText =
+              activeSection === 'orders'
+                ? `₹${orderAmount(item).toFixed(2)}`
+                : '';
+            const badgeText =
+              activeSection === 'orders'
+                ? (item?.status || 'PAID').toUpperCase()
+                : '';
+            const videoId =
+              item?.video_id || item?.videoId || video?.id || video?.video_id;
+            const productId =
+              item?.product_id ||
+              item?.productId ||
+              product?.id ||
+              product?.product_id ||
+              orderLine?.product_id;
+            const openItem = () => {
+              if (activeSection === 'orders') {
+                if (item?.id) navigation.navigate('Order', { id: item.id, productId });
+                else toast('Order details are unavailable.');
+                return;
+              }
+              if (videoId) openVideoWithAd(navigation, videoId);
+              else toast('Video details are unavailable.');
+            };
+
+            return (
+              <Pressable
+                key={String(item.id || index)}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${mediaTitle}`}
+                onPress={openItem}
+                style={({ pressed }) => [styles.mediaCard, pressed && styles.mediaCardPressed]}
+              >
+                <View style={styles.thumbWrap}>
+                  {imageUri ? (
+                    <Image
+                      source={{ uri: mediaUrl(imageUri) }}
+                      style={styles.thumbImage}
+                    />
+                  ) : (
+                    <View style={styles.thumbFallback}>
+                      <MaterialIcons name="play-arrow" size={18} color={colors.gold} />
+                    </View>
+                  )}
                 </View>
-              )}
-            </View>
-          ))
+                <View style={styles.mediaBody}>
+                  <Text numberOfLines={2} style={styles.mediaTitle}>{mediaTitle}</Text>
+                  <Text style={styles.mediaMetaText}>{metaText}</Text>
+                </View>
+                {activeSection === 'orders' && (
+                  <View style={styles.orderMeta}>
+                    <Text style={styles.orderStatusBadge}>{badgeText}</Text>
+                    <Text style={styles.orderAmount}>{amountText}</Text>
+                  </View>
+                )}
+                <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
+              </Pressable>
+            );
+          })
         ) : (
           <View style={styles.emptyPanel}>
             <Text style={styles.empty}>No {activeSection} yet.</Text>
           </View>
         )}
       </View>
-      <Button
-        title="Notifications"
-        onPress={() => navigation.navigate('Notifications')}
-      />
-      <Button
-        title="Subscription"
-        onPress={() => navigation.navigate('Subscription')}
-      />
-      <Button
-        title="Privacy Policy"
-        secondary
-        onPress={() => navigation.navigate('Privacy')}
-      />
-      <Button
-        title="Shipping & Delivery"
-        secondary
-        onPress={() => navigation.navigate('Shipping')}
-      />
-      <Button
-        title="Refund & Cancellation"
-        secondary
-        onPress={() => navigation.navigate('Refund')}
-      />
-      <Button
-        title="Terms and Conditions"
-        secondary
-        onPress={() => navigation.navigate('Terms')}
-      />
-      <Button title="Logout" secondary onPress={onLogout} />
-    </ScrollView>
+      </PullRefreshScrollView>
+    </View>
   );
 };
 const Register = ({ onLogin, goBack }: any) => {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -1974,8 +2815,12 @@ const Register = ({ onLogin, goBack }: any) => {
   const register = async () => {
     setError('');
     setMessage('');
-    if (!name.trim() || !phone.trim() || !password || !confirm) {
-      setError('Full name, phone, password, and confirmation are required.');
+    if (!name.trim() || !email.trim() || !phone.trim() || !password || !confirm) {
+      setError('Full name, email, phone, password, and confirmation are required.');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError('Enter a valid email address.');
       return;
     }
     if (!/^\d{10}$/.test(phone.replace(/\D/g, ''))) {
@@ -1992,7 +2837,14 @@ const Register = ({ onLogin, goBack }: any) => {
     }
     setLoading(true);
     try {
-      const r = await authApi.register(name, phone, password, confirm);
+      const r = await authApi.register({
+        full_name: name.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.replace(/\D/g, ''),
+        password,
+        confirm_password: confirm,
+        referral_code: referralCode.trim(),
+      });
       await Keychain.setGenericPassword('session', r.data.token);
       setMessage('Account created successfully. Signing you in...');
       toast('Account created');
@@ -2025,6 +2877,8 @@ const Register = ({ onLogin, goBack }: any) => {
           importantForAutofill="yes"
         />
       ))}
+      <TextInput placeholder="Email address" placeholderTextColor={colors.muted} value={email} onChangeText={setEmail} style={styles.input} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+      <TextInput placeholder="Referral code or referrer mobile (optional)" placeholderTextColor={colors.muted} value={referralCode} onChangeText={setReferralCode} style={styles.input} autoCapitalize="none" />
       <PasswordField
         placeholder="Password"
         value={password}
@@ -2051,7 +2905,7 @@ const Register = ({ onLogin, goBack }: any) => {
   );
 };
 const Forgot = ({ goBack }: any) => {
-  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -2061,10 +2915,14 @@ const Forgot = ({ goBack }: any) => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const requestCode = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setMessage('Enter your registered email address.');
+      return;
+    }
     setLoading(true);
     try {
-      const response = await authApi.forgotPassword(phone);
-      setMessage(response.data?.message || 'If the number exists, a reset code has been sent.');
+      const response = await authApi.forgotPassword(email);
+      setMessage(response.data?.message || 'If the email is registered, a reset code has been sent.');
       setSent(true);
     } catch (e: any) {
       setMessage(apiErrorMessage(e, 'Unable to send reset code.'));
@@ -2073,9 +2931,13 @@ const Forgot = ({ goBack }: any) => {
     }
   };
   const resetPassword = async () => {
+    if (!/^\d{6}$/.test(code) || password.length < 8 || password !== confirm) {
+      setMessage('Enter the six-digit email code and matching passwords of at least 8 characters.');
+      return;
+    }
     setLoading(true);
     try {
-      const response = await authApi.resetPassword({ phone, code, password, confirm_password: confirm });
+      const response = await authApi.resetPassword({ email: email.trim().toLowerCase(), code, password, confirm_password: confirm });
       setMessage(response.data?.message || 'Password changed successfully. Please sign in.');
       setSent(false);
     } catch (e: any) {
@@ -2089,14 +2951,15 @@ const Forgot = ({ goBack }: any) => {
       <AuthBrand />
       <Text style={styles.hero}>Reset password</Text>
       <TextInput
-        placeholder="Phone"
+        placeholder="Registered email address"
         placeholderTextColor={colors.muted}
-        value={phone}
-        onChangeText={setPhone}
+        value={email}
+        onChangeText={setEmail}
         style={styles.input}
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        textContentType="telephoneNumber"
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        textContentType="emailAddress"
         importantForAutofill="yes"
       />
       {!sent ? <Button title="Send reset code" loading={loading} onPress={requestCode} /> : <>
@@ -2112,7 +2975,7 @@ const Forgot = ({ goBack }: any) => {
 };
 const Login = ({ onLogin }: any) => {
   const [mode, setMode] = useState('login');
-  const [phone, setPhone] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState('');
@@ -2124,17 +2987,17 @@ const Login = ({ onLogin }: any) => {
   const login = async () => {
     setError('');
     setMessage('');
-    if (!phone.trim() || !password) {
-      setError('Mobile number and password are required.');
+    if (!identifier.trim() || !password) {
+      setError('Email or mobile number and password are required.');
       return;
     }
-    if (!/^\d{10}$/.test(phone.replace(/\D/g, ''))) {
-      setError('Enter a valid 10-digit mobile number.');
+    if (identifier.includes('@') ? !/^\S+@\S+\.\S+$/.test(identifier.trim()) : !/^\d{10}$/.test(identifier.replace(/\D/g, ''))) {
+      setError('Enter a valid email address or 10-digit mobile number.');
       return;
     }
     setLoading(true);
     try {
-      const r = await authApi.login(phone, password);
+      const r = await authApi.login(identifier, password);
       await Keychain.setGenericPassword('session', r.data.token);
       setMessage('Login successful. Loading your account...');
       toast('Login successful');
@@ -2152,14 +3015,13 @@ const Login = ({ onLogin }: any) => {
       <AuthBrand />
       <Text style={styles.hero}>Welcome back</Text>
       <TextInput
-        placeholder="Phone"
+        placeholder="Email address or mobile number"
         placeholderTextColor={colors.muted}
-        value={phone}
-        onChangeText={setPhone}
+        value={identifier}
+        onChangeText={setIdentifier}
         style={styles.input}
-        keyboardType="phone-pad"
-        autoComplete="tel"
-        textContentType="telephoneNumber"
+        autoCapitalize="none"
+        autoComplete="username"
         importantForAutofill="yes"
       />
       <PasswordField
@@ -2185,7 +3047,65 @@ const Login = ({ onLogin }: any) => {
     </View>
   );
 };
+const LiveTabIndicator = () => {
+  const progress = useRef(new Animated.Value(0)).current;
+  const [reduceMotion, setReduceMotion] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(enabled => {
+      if (mounted) setReduceMotion(enabled);
+    }).catch(() => {
+      if (mounted) setReduceMotion(false);
+    });
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      setReduceMotion,
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      progress.setValue(0);
+      return;
+    }
+    const animation = Animated.loop(
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 1000,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reduceMotion]);
+
+  const pulseStyle = {
+    opacity: reduceMotion
+      ? 0
+      : progress.interpolate({ inputRange: [0, 1], outputRange: [0.75, 0] }),
+    transform: [{
+      scale: reduceMotion
+        ? 1
+        : progress.interpolate({ inputRange: [0, 1], outputRange: [1, 2] }),
+    }],
+  };
+  return (
+    <View pointerEvents="none" style={styles.liveTabIndicator}>
+      <Animated.View style={[styles.liveTabPulse, pulseStyle]} />
+      <View style={styles.liveTabDot} />
+    </View>
+  );
+};
+
 function Main({ onLogout, navigation }: any) {
+  const [activeTab, setActiveTab] = useState('Home');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const tabIcons: any = {
     Home: 'home',
     Live: 'live-tv',
@@ -2193,33 +3113,75 @@ function Main({ onLogout, navigation }: any) {
     Cart: 'shopping-cart',
     Profile: 'person',
   };
-  return (
-    <Tabs.Navigator
-      screenOptions={({ route }: any) => ({
-        headerShown: false,
-        tabBarStyle: {
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-        },
-        tabBarActiveTintColor: colors.gold,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarIcon: ({ color, size }: any) => (
-          <MaterialIcons
-            name={tabIcons[route.name]}
-            size={size}
-            color={color}
+  const renderScreen = () => {
+    switch (activeTab) {
+      case 'Live':
+        return <LiveScreen navigation={navigation} />;
+      case 'Products':
+        return <Products navigation={navigation} />;
+      case 'Cart':
+        return <Cart navigation={navigation} />;
+      case 'Profile':
+        return (
+          <Profile
+            onLogout={onLogout}
+            navigation={navigation}
+            drawerNavigation={{ openDrawer: () => setProfileMenuOpen(true) }}
           />
-        ),
-      })}
-    >
-      <Tabs.Screen name="Home" component={Home} />
-      <Tabs.Screen name="Live" component={LiveScreen} />
-      <Tabs.Screen name="Products" component={Products} />
-      <Tabs.Screen name="Cart" component={Cart} />
-      <Tabs.Screen name="Profile">
-        {() => <ProfileTab onLogout={onLogout} navigation={navigation} />}
-      </Tabs.Screen>
-    </Tabs.Navigator>
+        );
+      default:
+        return <Home navigation={navigation} />;
+    }
+  };
+  return (
+    <View style={styles.mainTabs}>
+      <View style={styles.mainTabScene}>
+        {renderScreen()}
+      </View>
+      <View style={styles.mainTabBar}>
+        {Object.keys(tabIcons).map(tab => {
+          const active = activeTab === tab;
+          const color = active ? colors.gold : colors.muted;
+          return (
+            <Pressable
+              key={tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setActiveTab(tab)}
+              style={styles.mainTabButton}
+            >
+              <View style={styles.mainTabIconWrap}>
+                <MaterialIcons name={tabIcons[tab]} size={28} color={color} />
+                {tab === 'Live' && <LiveTabIndicator />}
+              </View>
+              <Text style={[styles.mainTabLabel, { color }]}>{tab}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Modal
+        transparent
+        animationType="slide"
+        visible={profileMenuOpen}
+        onRequestClose={() => setProfileMenuOpen(false)}
+      >
+        <View style={styles.profileMenuOverlay}>
+          <View style={styles.profileMenuPanel}>
+            <ProfileDrawerContent
+              navigation={{ closeDrawer: () => setProfileMenuOpen(false) }}
+              stackNavigation={navigation}
+              onLogout={onLogout}
+            />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close profile menu"
+            onPress={() => setProfileMenuOpen(false)}
+            style={styles.profileMenuBackdrop}
+          />
+        </View>
+      </Modal>
+    </View>
   );
 }
 function MainWithAuth({ setAuthenticated, navigation }: any) {
@@ -2261,7 +3223,7 @@ function AppContent() {
       </View>
     );
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {authenticated ? (
           <>
@@ -2274,6 +3236,7 @@ function AppContent() {
               )}
             </Stack.Screen>
             <Stack.Screen name="Product" component={Product} />
+            <Stack.Screen name="Order" component={OrderDetails} />
             <Stack.Screen name="Video" component={VideoDetails} />
             <Stack.Screen name="Checkout" component={RazorpayCheckoutScreen} />
             <Stack.Screen name="Notifications" component={Notifications} />
@@ -2308,21 +3271,58 @@ function AppContent() {
 
 function App() {
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle="light-content" />
-      <AppContent />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.container}>
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <AppContent />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  pullRefreshContainer: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
+  pullRefreshIndicator: { position: 'absolute', top: 60, alignSelf: 'center', zIndex: 100, elevation: 12 },
+  pullRefreshBubble: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, alignItems: 'center', justifyContent: 'center', elevation: 5 },
   container: {
     flex: 1,
     backgroundColor: colors.bg,
   },
+  mainTabs: { flex: 1, backgroundColor: colors.bg },
+  profileMenuOverlay: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0, 0, 0, 0.65)' },
+  profileMenuPanel: { width: '78%', maxWidth: 320, backgroundColor: colors.card },
+  profileMenuBackdrop: { flex: 1 },
+  mainTabScene: { flex: 1, backgroundColor: colors.bg },
+  profileFixedHeader: { paddingHorizontal: 20, paddingTop: 20, backgroundColor: colors.bg, zIndex: 1 },
+  profileScroll: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 20 },
+  mainTabBar: {
+    minHeight: 68,
+    flexDirection: 'row',
+    backgroundColor: colors.card,
+    borderTopColor: colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  mainTabButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 7,
+  },
+  mainTabIconWrap: { position: 'relative' },
+  liveTabIndicator: { position: 'absolute', top: -3, right: -7, width: 8, height: 8 },
+  liveTabPulse: { position: 'absolute', top: 0, left: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.live },
+  liveTabDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.live },
+  mainTabLabel: { fontSize: 12, marginTop: 3 },
   policyContent: { paddingBottom: 36 }, policyHero: { color: colors.text, fontSize: 28, fontWeight: '900', textAlign: 'center', marginTop: 28 }, policyDate: { color: colors.gold, fontSize: 12, fontWeight: '800', textAlign: 'center', marginTop: 7 }, policyIntro: { color: colors.muted, fontSize: 14, lineHeight: 22, marginTop: 24 }, policySection: { borderTopColor: colors.border, borderTopWidth: 1, paddingTop: 16, marginTop: 18 }, policyHeading: { color: colors.gold, fontSize: 16, fontWeight: '900', marginBottom: 8 }, policyText: { color: colors.muted, fontSize: 14, lineHeight: 22 }, policyContact: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 16, marginTop: 24 },
   adBanner: { alignItems: 'center', minHeight: 52, marginVertical: 8, overflow: 'hidden' },
   videoContent: { paddingBottom: 32 },
+  pictureInPictureScreen: { backgroundColor: '#000' },
+  pictureInPictureContent: { flexGrow: 1, backgroundColor: '#000' },
+  pictureInPictureFrame: {
+    flex: 1,
+    minHeight: 200,
+    backgroundColor: '#000',
+  },
   productDetailContent: { paddingBottom: 32 },
   productDetailImage: { width: '100%', height: 240, borderRadius: 16, marginTop: 12, backgroundColor: colors.card },
   playerFrame: {
@@ -2334,6 +3334,31 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   playerImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  playerFullscreenButton: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 52,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.gold,
+    zIndex: 10,
+    elevation: 10,
+  },
+  fullscreenPlayer: { flex: 1, backgroundColor: '#000' },
+  fullscreenWebView: { flex: 1, backgroundColor: '#000' },
+  fullscreenCloseButton: {
+    position: 'absolute',
+    top: 20,
+    right: 20,
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 24,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+  },
   playerShade: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.35)',
@@ -2457,6 +3482,20 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginTop: 7,
   },
+  checkoutOptions: { gap: 10, marginVertical: 16 },
+  productSubscriptionSection: { marginTop: 24, gap: 12 },
+  sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '900' },
+  checkoutOption: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, backgroundColor: colors.card },
+  checkoutOptionSelected: { borderColor: colors.gold, backgroundColor: '#2A2114' },
+  checkoutOptionHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  checkoutOptionTitle: { color: colors.text, fontSize: 15, fontWeight: '800', flex: 1 },
+  checkoutOptionPrice: { color: colors.gold, fontSize: 15, fontWeight: '900' },
+  checkoutOptionDescription: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 5 },
+  recurringNotice: { borderWidth: 1, borderColor: '#92400E', borderRadius: 14, padding: 14, marginBottom: 16, backgroundColor: '#241A10' },
+  recurringNoticeTitle: { color: colors.gold, fontSize: 15, fontWeight: '900' },
+  recurringNoticeText: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 7 },
+  consentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 48, marginTop: 12, paddingVertical: 4 },
+  consentText: { color: colors.text, fontSize: 13, lineHeight: 20, flex: 1 },
   cartItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2575,7 +3614,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
+    marginTop: 0,
+    paddingTop: 4,
+    paddingBottom: 10,
+    backgroundColor: colors.bg,
+    zIndex: 10,
+    elevation: 4,
   },
   logoRow: {
     fontSize: 22,
@@ -2585,7 +3629,30 @@ const styles = StyleSheet.create({
   },
   headerTitleRow: { color: colors.text, fontSize: 16, marginLeft: 8 },
   headerActions: { flexDirection: 'row', alignItems: 'center' },
-  notificationButton: { padding: 4, marginLeft: 8 },
+  notificationButton: { minWidth: 48, minHeight: 48, marginLeft: 8, alignItems: 'center', justifyContent: 'center' },
+  firstHeaderAction: { marginLeft: 0 },
+  drawerContent: {
+    flex: 1,
+    backgroundColor: colors.card,
+    paddingTop: 58,
+    paddingHorizontal: 16,
+  },
+  drawerTitle: {
+    color: colors.gold,
+    fontSize: 18,
+    fontWeight: '900',
+    marginBottom: 22,
+  },
+  drawerItem: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    gap: 12,
+  },
+  drawerItemText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  drawerLogout: { marginTop: 18, borderBottomWidth: 0 },
   profileContent: { paddingBottom: 32 },
   accountCard: {
     flexDirection: 'row',
@@ -2620,6 +3687,10 @@ const styles = StyleSheet.create({
     padding: 14,
     marginTop: 14,
   },
+  personalDetailsCard: { flexDirection: 'column' },
+  profileDetailsHeader: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16 },
+  profileEditAction: { minHeight: 48, justifyContent: 'center' },
+  profileEditText: { color: colors.gold, fontWeight: '700' },
   profileEyebrow: {
     color: colors.muted,
     fontSize: 9,
@@ -2669,6 +3740,72 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  fieldLabel: {
+    color: colors.muted,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 14,
+    marginBottom: 8,
+    textTransform: 'uppercase',
+  },
+  paymentMethodRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  paymentMethodButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#0D0D0F',
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    minHeight: 42,
+    paddingHorizontal: 10,
+  },
+  paymentMethodButtonActive: {
+    backgroundColor: '#30240E',
+    borderColor: colors.gold,
+  },
+  paymentMethodText: {
+    color: colors.text,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  uploadBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+  uploadBoxEmpty: { opacity: 0.8 },
+  uploadButtonText: {
+    color: colors.gold,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  uploadFileName: {
+    color: colors.muted,
+    fontSize: 10,
+    marginLeft: 12,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  helperText: {
+    color: colors.muted,
+    fontSize: 9,
+    lineHeight: 14,
+    marginTop: 10,
+  },
   codeText: {
     color: colors.gold,
     backgroundColor: colors.raised,
@@ -2685,6 +3822,37 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     marginTop: 8,
   },
+  referralActions: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 12,
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.raised,
+  },
+  referralActionButton: {
+    minHeight: 48,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 0,
+    paddingHorizontal: 7,
+  },
+  referralCopyButton: {
+    backgroundColor: 'transparent',
+  },
+  referralShareButton: {
+    backgroundColor: colors.gold,
+  },
+  referralActionButtonPressed: { opacity: 0.72 },
+  referralActionText: { fontSize: 10, fontWeight: '900' },
+  referralCopyText: { color: colors.text },
+  referralShareText: { color: colors.bg },
   referralHistory: {
     flexDirection: 'row',
     gap: 10,
@@ -2728,33 +3896,78 @@ const styles = StyleSheet.create({
   profileTabText: { color: colors.muted, fontSize: 10, fontWeight: '700' },
   profileTabTextActive: { color: colors.gold },
   profileList: { marginTop: 12 },
-  orderCard: {
+  mediaCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
     backgroundColor: colors.card,
     borderColor: '#28282D',
     borderWidth: 1,
     borderRadius: 12,
-    padding: 12,
-    marginBottom: 8,
+    padding: 10,
+    marginBottom: 10,
   },
-  orderTitle: { color: colors.text, fontSize: 11, fontWeight: '800' },
-  orderDate: { color: colors.muted, fontSize: 9, marginTop: 5 },
-  orderRight: { alignItems: 'flex-end' },
-  orderStatus: {
-    color: colors.gold,
-    backgroundColor: '#30240E',
+  mediaCardPressed: { opacity: 0.7 },
+  orderDetailContent: { paddingBottom: 36 },
+  detailHeader: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  detailHeaderTitle: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  orderSummaryCard: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 18, marginTop: 12, gap: 10 },
+  orderDetailTotal: { color: colors.gold, fontSize: 28, fontWeight: '900' },
+  orderLine: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 10 },
+  orderAddressCard: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 16, padding: 18, marginTop: 18, gap: 8 },
+  thumbWrap: {
+    width: 54,
+    height: 54,
     borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    fontSize: 8,
+    overflow: 'hidden',
+    backgroundColor: '#0D0D0F',
+  },
+  thumbImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 8,
+  },
+  thumbFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1B1B20',
+  },
+  mediaBody: {
+    flex: 1,
+    marginLeft: 10,
+    justifyContent: 'center',
+  },
+  mediaTitle: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  mediaMetaText: {
+    color: colors.muted,
+    fontSize: 9,
+  },
+  orderMeta: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  orderStatusBadge: {
+    color: colors.success,
+    backgroundColor: 'rgba(34,197,94,0.12)',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    fontSize: 7,
     fontWeight: '900',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+    overflow: 'hidden',
   },
   orderAmount: {
-    color: colors.gold,
+    color: colors.text,
     fontSize: 12,
-    fontWeight: '900',
-    marginTop: 7,
+    fontWeight: '800',
   },
   storeContent: { paddingBottom: 32 },
   storeTitleRow: {
@@ -3048,6 +4261,7 @@ const styles = StyleSheet.create({
     minHeight: 90,
   },
   screen: { flex: 1, backgroundColor: colors.bg, padding: 20 },
+  stickyScreen: { paddingTop: 0 },
   center: {
     flex: 1,
     backgroundColor: colors.bg,
@@ -3108,6 +4322,7 @@ const styles = StyleSheet.create({
   },
   policy: { color: colors.muted, fontSize: 16, lineHeight: 27, marginTop: 20 },
   list: { paddingBottom: 30 },
+  refreshEmptyContent: { flexGrow: 1, justifyContent: 'center' },
   product: {
     backgroundColor: colors.card,
     borderColor: colors.border,

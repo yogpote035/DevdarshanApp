@@ -32,25 +32,21 @@ client.interceptors.response.use(
   },
 );
 export const authApi = {
-  login: (phone: string, password: string) =>
-    client.post('/auth/login', { phone, password }),
-  register: (
-    full_name: string,
-    phone: string,
-    password: string,
-    confirm_password: string,
-    referral_code = '',
-  ) =>
-    client.post('/auth/register', {
-      full_name,
-      phone,
-      password,
-      confirm_password,
-      referral_code,
-    }),
+  login: (identifier: string, password: string) =>
+    client.post('/auth/login', { identifier: identifier.trim(), password }),
+  register: (payload: {
+    full_name: string;
+    email: string;
+    phone: string;
+    password: string;
+    confirm_password: string;
+    referral_code?: string;
+  }) => client.post('/auth/register', payload),
   profile: () => client.get('/auth/profile'),
-  forgotPassword: (phone: string) =>
-    client.post('/auth/forgot-password', { phone }),
+  updateProfile: (payload: { full_name: string; email: string; address: string; current_password?: string; password?: string }) =>
+    client.put('/auth/profile', payload),
+  forgotPassword: (email: string) =>
+    client.post('/auth/forgot-password', { email: email.trim().toLowerCase() }),
   resetPassword: (payload: object) =>
     client.post('/auth/reset-password', payload),
   logout: () => client.post('/auth/logout'),
@@ -82,6 +78,15 @@ export const orderApi = {
   create: (payload: object) => client.post('/orders/create', payload),
   verify: (payload: object) => client.post('/orders/payment/verify', payload),
 };
+export const productSubscriptionApi = {
+  list: () => client.get('/product-subscriptions'),
+  setup: (orderId: string | number) =>
+    client.post(`/orders/${orderId}/subscription/setup`),
+  verify: (payload: object) =>
+    client.post('/product-subscriptions/verify', payload),
+  cancel: (id: string | number, reason = '') =>
+    client.post(`/product-subscriptions/${id}/cancel`, { reason }),
+};
 export const subscriptionApi = {
   plans: () => client.get('/home/feed'),
   current: () => client.get('/payments/subscriptions/current'),
@@ -104,7 +109,5 @@ export const userApi = {
   commissions: () => client.get('/withdrawals/commissions'),
   withdrawals: () => client.get('/withdrawals'),
   createWithdrawal: (payload: FormData) =>
-    client.post('/withdrawals', payload, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }),
+    client.post('/withdrawals', payload),
 };

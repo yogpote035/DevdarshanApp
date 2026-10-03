@@ -5,6 +5,36 @@ import { environment } from '../config/environment';
 const wait = (milliseconds: number) =>
   new Promise<void>(resolve => setTimeout(() => resolve(), milliseconds));
 
+export function getSubscriptionCheckoutError(error: any) {
+  const reason = String(
+    error?.reason || error?.error?.reason || error?.metadata?.reason || '',
+  ).toLowerCase();
+  const description = String(
+    error?.description || error?.error?.description || error?.message || '',
+  );
+  const searchableError = `${reason} ${description}`.toLowerCase();
+
+  if (
+    searchableError.includes('card_mandate_not_active') ||
+    searchableError.includes('card mandate is not active')
+  ) {
+    return 'This card\'s bank does not support recurring mandates. Use UPI Autopay or another card enabled for recurring payments.';
+  }
+  if (
+    searchableError.includes('card_not_enrolled') ||
+    searchableError.includes('not enrolled')
+  ) {
+    return 'This card is not enabled for recurring payments. Enable online recurring payments with your bank, or use UPI Autopay or another card.';
+  }
+  if (searchableError.includes('cancel')) {
+    return 'Autopay setup was cancelled. No subscription was activated.';
+  }
+  if (searchableError.includes('timeout')) {
+    return 'The bank took too long to confirm Autopay. Check the bank or UPI app, then try again.';
+  }
+  return description || 'Autopay authorization was not completed. No subscription was activated.';
+}
+
 async function reconcileSubscriptionWithRetry(
   subscriptionId: string,
   planId?: number | string,
@@ -122,7 +152,7 @@ export async function payForSubscription(
     try {
       return await reconcileSubscriptionWithRetry(subscriptionId, plan?.id);
     } catch {
-      throw checkoutError;
+      throw new Error(getSubscriptionCheckoutError(checkoutError));
     }
   }
 }

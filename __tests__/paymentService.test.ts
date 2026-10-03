@@ -4,9 +4,17 @@ import {
   payForOrder,
   payForProductSubscription,
   payForSubscription,
+  getSubscriptionCheckoutError,
 } from '../src/services/paymentService';
 
 beforeEach(() => jest.clearAllMocks());
+
+test('explains issuer recurring mandate rejection instead of reporting a false app error', () => {
+  expect(getSubscriptionCheckoutError({ reason: 'card_mandate_not_active' }))
+    .toContain('Use UPI Autopay');
+  expect(getSubscriptionCheckoutError({ error: { reason: 'card_not_enrolled' } }))
+    .toContain('not enabled for recurring payments');
+});
 
 test('does not open Razorpay for a backend mock order', async () => {
   await expect(payForOrder({ isMock: true }, {})).rejects.toThrow('not configured');

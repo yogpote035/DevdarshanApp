@@ -199,15 +199,17 @@ const Button = ({
   onPress,
   secondary = false,
   loading = false,
+  disabled = false,
 }: any) => (
   <Pressable
     accessibilityRole="button"
-    disabled={loading}
+    accessibilityState={{ disabled: disabled || loading, busy: loading }}
+    disabled={disabled || loading}
     onPress={onPress}
     style={[
       styles.button,
       secondary && styles.secondary,
-      loading && styles.disabledButton,
+      (disabled || loading) && styles.disabledButton,
     ]}
   >
     {loading && <ActivityIndicator size="small" color="#18181B" style={styles.buttonSpinner} />}
@@ -334,21 +336,26 @@ const AuthBrand = () => {
   );
 };
 const validateDeliveryFields = (fields: any) => {
-  const required = ['full_name', 'phone', 'address', 'city', 'state', 'postal_code'];
-  const missing = required.find(field => !String(fields[field] || '').trim());
-  if (missing) return `Enter your ${missing.replace('_', ' ')}.`;
   const name = String(fields.full_name).trim();
   const phone = String(fields.phone).replace(/[\s-]/g, '');
   const address = String(fields.address).trim();
-  if (name.length < 2 || name.length > 80 || !/[A-Za-z\u00C0-\uFFFF]/.test(name))
-    return 'Full name must be 2 to 80 characters and include a letter.';
+  const city = String(fields.city).trim();
+  const state = String(fields.state).trim();
+  const pincode = String(fields.postal_code).trim();
+  const errors: Record<string, string> = {};
+  if (name.length < 2 || name.length > 80 || !/\p{L}/u.test(name))
+    errors.full_name = 'Enter a full name from 2 to 80 characters.';
   if (!/^(?:\+91)?[6-9]\d{9}$/.test(phone))
-    return 'Enter a valid 10-digit Indian mobile number.';
-  if (address.length < 10 || address.length > 300)
-    return 'Full address must be 10 to 300 characters.';
-  if (!/^\d{6}$/.test(String(fields.postal_code).trim()))
-    return 'Pincode must be exactly 6 digits.';
-  return '';
+    errors.phone = 'Enter a valid 10-digit Indian mobile number.';
+  if (address.length < 15 || address.length > 300 || !/\p{L}/u.test(address))
+    errors.address = 'Enter a complete address from 15 to 300 characters.';
+  if (city.length < 2 || city.length > 80 || !/\p{L}/u.test(city))
+    errors.city = 'Enter a valid city from 2 to 80 characters.';
+  if (state.length < 2 || state.length > 80 || !/\p{L}/u.test(state))
+    errors.state = 'Enter a valid state from 2 to 80 characters.';
+  if (!/^[1-9]\d{5}$/.test(pincode))
+    errors.postal_code = 'Enter a valid 6-digit pincode.';
+  return errors;
 };
 const apiErrorMessage = (error: any, fallback: string) => {
   const response = error?.response?.data;
@@ -1167,6 +1174,15 @@ const ProfileDrawerContent = ({
         <MaterialIcons name="workspace-premium" size={21} color={colors.gold} />
         <Text style={styles.drawerItemText}>Subscription</Text>
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open cart"
+        style={styles.drawerItem}
+        onPress={() => navigateTo('Cart')}
+      >
+        <MaterialIcons name="shopping-cart" size={21} color={colors.muted} />
+        <Text style={styles.drawerItemText}>Cart</Text>
+      </Pressable>
       <Pressable style={styles.drawerItem} onPress={() => navigateTo('Privacy')}>
         <MaterialIcons name="privacy-tip" size={21} color={colors.muted} />
         <Text style={styles.drawerItemText}>Privacy Policy</Text>
@@ -1728,6 +1744,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
   const [recurringConsent, setRecurringConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     orderApi
       .preview()
@@ -1745,9 +1762,10 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     await payForProductSubscription(orderId, setupResponse.data, user);
   };
   const pay = async () => {
-    const validationError = validateDeliveryFields(fields);
-    if (validationError) {
-      setError(validationError);
+    const validationErrors = validateDeliveryFields(fields);
+    if (Object.keys(validationErrors).length) {
+      setFieldErrors(validationErrors);
+      setError('Correct the highlighted delivery details.');
       return;
     }
     if (paymentMode === 'subscription_offer' && !recurringConsent) {
@@ -1762,12 +1780,12 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         paymentMode,
         recurringConsent: paymentMode === 'subscription_offer' && recurringConsent,
         shipping: {
-          name: fields.full_name,
-          mobile: fields.phone,
-          address: fields.address,
-          city: fields.city,
-          state: fields.state,
-          pincode: fields.postal_code,
+          name: fields.full_name.trim(),
+          mobile: fields.phone.replace(/[\s-]/g, ''),
+          address: fields.address.trim(),
+          city: fields.city.trim(),
+          state: fields.state.trim(),
+          pincode: fields.postal_code.trim(),
           country: 'India',
         },
       };
@@ -1875,25 +1893,34 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
           </Pressable>
         </View>
       )}
-      {Object.entries(fields).map(([key, value]) => (
-        <TextInput
-          key={key}
-          placeholder={`${key.replace('_', ' ')} *`}
-          placeholderTextColor={colors.muted}
-          value={value}
-          onChangeText={nextValue =>
-            setFields(current => ({ ...current, [key]: nextValue }))
-          }
-          keyboardType={
-            key === 'phone'
-              ? 'phone-pad'
-              : key === 'postal_code'
-                ? 'numeric'
-                : 'default'
-          }
-          style={styles.input}
-        />
-      ))}
+      {Object.entries(fields).map(([key, value]) => {
+        const limits: Record<string, number> = { full_name: 80, phone: 13, address: 300, city: 80, state: 80, postal_code: 6 };
+        return (
+          <View key={key}>
+            <TextInput
+              placeholder={`${key.replace('_', ' ')} *`}
+              placeholderTextColor={colors.muted}
+              value={value}
+              maxLength={limits[key]}
+              multiline={key === 'address'}
+              numberOfLines={key === 'address' ? 3 : 1}
+              textAlignVertical={key === 'address' ? 'top' : 'center'}
+              onChangeText={nextValue => {
+                const cleanedValue = key === 'postal_code' ? nextValue.replace(/\D/g, '') : nextValue;
+                setFields(current => ({ ...current, [key]: cleanedValue }));
+                setFieldErrors(current => ({ ...current, [key]: '' }));
+                setError('');
+              }}
+              keyboardType={key === 'phone' ? 'phone-pad' : key === 'postal_code' ? 'numeric' : 'default'}
+              style={styles.input}
+              accessibilityLabel={key.replace('_', ' ')}
+              accessibilityHint={fieldErrors[key] || undefined}
+            />
+            {!!fieldErrors[key] && <Text style={styles.error}>{fieldErrors[key]}</Text>}
+            {key === 'address' && <Text style={styles.muted}>{value.length}/300 characters</Text>}
+          </View>
+        );
+      })}
       <Text style={styles.total}>
         Payable: ₹
         {paymentMode === 'subscription_offer'
@@ -2028,6 +2055,28 @@ const Notifications = () => {
     </View>
   );
 };
+const getProductRecurringState = (item: any) => {
+  const rawStatus = String(
+    item?.recurring_status ??
+    item?.razorpay_status ??
+    item?.razorpay_subscription_status ??
+    item?.subscription?.status ??
+    item?.status ??
+    'pending',
+  ).trim().toLowerCase();
+  const isCancelled = Boolean(item?.cancelled_at || item?.canceled_at) ||
+    ['cancelled', 'canceled'].includes(rawStatus);
+  if (isCancelled) {
+    return { label: 'Cancelled', tone: 'cancelled', icon: 'cancel' };
+  }
+  if (['active', 'authenticated', 'resumed'].includes(rawStatus)) {
+    return { label: 'Active', tone: 'active', icon: 'check-circle' };
+  }
+  const label = rawStatus
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, character => character.toUpperCase());
+  return { label: label || 'Pending', tone: 'pending', icon: 'schedule' };
+};
 const Subscription = () => {
   const [sub, setSub] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
@@ -2083,6 +2132,32 @@ const Subscription = () => {
       toast('Subscription activated');
       await load();
     } catch (e: any) {
+      // Razorpay's Android SDK can report an authorization error even though
+      // its webhook activates the mandate moments later. Confirm the server's
+      // current subscription before surfacing a payment failure.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        if (attempt > 0) {
+          await new Promise<void>(resolve =>
+            setTimeout(() => resolve(), 2000),
+          );
+        }
+        try {
+          const currentResponse = await subscriptionApi.current();
+          const activatedSubscription = currentResponse.data?.subscription;
+          if (
+            activatedSubscription &&
+            Number(activatedSubscription.plan_id) === Number(plan.id)
+          ) {
+            setSub(activatedSubscription);
+            setError('');
+            toast('Subscription activated');
+            await load(false);
+            return;
+          }
+        } catch {
+          // Keep polling during Razorpay's short webhook processing delay.
+        }
+      }
       setError(
         e.response?.data?.message ||
         e.message ||
@@ -2093,6 +2168,37 @@ const Subscription = () => {
       setPaying(null);
     }
   };
+  const refreshSubscription = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await subscriptionApi.reconcile({});
+    } catch (reconcileError: any) {
+      if (reconcileError?.response?.status !== 404) {
+        setError(reconcileError?.response?.data?.message || 'Unable to reconcile the Razorpay authorization.');
+      }
+    }
+    try {
+      await load(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const activePlanId = Number(sub?.plan_id || sub?.SubscriptionPlan?.id || 0);
+  const activePlan = plans.find(plan => Number(plan.id) === activePlanId);
+  const activePlanPrice = activePlan
+    ? Number(activePlan.price)
+    : Number(sub?.SubscriptionPlan?.price ?? sub?.amount ?? 0);
+  const formattedExpiry = (() => {
+    if (!sub?.end_date) return '';
+    const expiry = new Date(sub.end_date);
+    if (Number.isNaN(expiry.getTime())) return '';
+    return expiry.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  })();
   return (
     <ScrollView
       style={[styles.screen, styles.stickyScreen]}
@@ -2114,19 +2220,33 @@ const Subscription = () => {
           <Text style={styles.hero}>
             {sub ? 'Premium active' : 'Go premium'}
           </Text>
-          <Text style={styles.subtitle}>
-            {sub
-              ? `Status: ${sub.status || 'active'}${sub.end_date ? ` · Expires ${sub.end_date}` : ''
-              }`
+           <Text style={styles.subtitle}>
+             {sub
+              ? `${activePlan?.plan_name || sub?.SubscriptionPlan?.plan_name || 'Premium'} plan is active${formattedExpiry ? ` · Expires on ${formattedExpiry}` : ''}`
               : 'Unlock premium devotional content with secure Razorpay subscription billing.'}
-          </Text>
+           </Text>
           {error && <Text style={styles.error}>{error}</Text>}
           <View style={styles.planList}>
             {plans
               .filter(plan => Number(plan.price) > 0)
-              .map(plan => (
-                <View key={String(plan.id)} style={styles.planCard}>
+              .map(plan => {
+                const isCurrentPlan = Boolean(sub) && Number(plan.id) === activePlanId;
+                const isLowerPlan = Boolean(sub) && !isCurrentPlan && Number(plan.price) < activePlanPrice;
+                const purchaseDisabled = isCurrentPlan || isLowerPlan || paying !== null;
+                return (
+                <View
+                  key={String(plan.id)}
+                  style={[styles.planCard, isCurrentPlan && styles.activePlanCard]}
+                >
+                  <View style={styles.planTitleRow}>
                   <Text style={styles.planName}>{plan.plan_name}</Text>
+                  {isCurrentPlan && (
+                    <View style={styles.activePlanPill}>
+                      <MaterialIcons name="check-circle" size={15} color="#86EFAC" />
+                      <Text style={styles.activePlanPillText}>Active plan</Text>
+                    </View>
+                  )}
+                  </View>
                   <Text style={styles.planPrice}>
                     ₹{Number(plan.price).toFixed(2)}
                   </Text>
@@ -2135,30 +2255,78 @@ const Subscription = () => {
                       `${plan.duration_days || 30} days premium access.`}
                   </Text>
                   <Button
-                    title="Subscribe with Razorpay"
+                    title={isCurrentPlan ? 'Current plan' : isLowerPlan ? 'Unavailable while current plan is active' : 'Subscribe with Razorpay'}
                     loading={paying === plan.id}
+                    disabled={purchaseDisabled}
                     onPress={() => subscribe(plan)}
                   />
                 </View>
-              ))}
+                );
+              })}
           </View>
           {productSubscriptions.length > 0 && (
             <View style={styles.productSubscriptionSection}>
               <Text style={styles.sectionTitle}>My product subscriptions</Text>
               {productSubscriptions.map(item => {
+                const recurringState = getProductRecurringState(item);
+                const normalizedStatus = String(item?.status || '').trim().toLowerCase();
+                const nextChargeTime = item.next_charge_at
+                  ? new Date(item.next_charge_at).getTime()
+                  : Number.NaN;
+                const hasCurrentSchedule = ['active', 'trialing'].includes(normalizedStatus);
+                const showNextCharge = hasCurrentSchedule &&
+                  Number.isFinite(nextChargeTime) &&
+                  nextChargeTime > Date.now();
                 return (
                   <View key={String(item.id)} style={styles.planCard}>
                     <Text style={styles.planName}>{item.Product?.name || 'Product offer plan'}</Text>
                     <Text style={styles.planDescription}>
-                      Status: {item.status || 'pending'} · ₹{Number(item.recurring_amount || 0).toFixed(2)} recurring
-                      {item.next_charge_at ? ` · Next charge ${new Date(item.next_charge_at).toLocaleDateString('en-IN')}` : ''}
+                      ₹{Number(item.recurring_amount || 0).toFixed(2)} recurring
+                      {showNextCharge
+                        ? ` · Next charge ${new Date(item.next_charge_at).toLocaleDateString('en-IN')}`
+                        : recurringState.tone === 'pending'
+                          ? ' · Awaiting payment authorization'
+                          : hasCurrentSchedule
+                            ? ' · Billing schedule awaiting update'
+                          : ''}
                     </Text>
+                    <View
+                      accessibilityLabel={`Recurring subscription status: ${recurringState.label}`}
+                      style={[
+                        styles.recurringStatusPill,
+                        recurringState.tone === 'cancelled'
+                          ? styles.recurringStatusCancelled
+                          : recurringState.tone === 'active'
+                            ? styles.recurringStatusActive
+                            : styles.recurringStatusPending,
+                      ]}
+                    >
+                      <MaterialIcons
+                        name={recurringState.icon}
+                        size={15}
+                        color={recurringState.tone === 'cancelled'
+                          ? '#FCA5A5'
+                          : recurringState.tone === 'active'
+                            ? '#86EFAC'
+                            : '#FCD34D'}
+                      />
+                      <Text style={[
+                        styles.recurringStatusText,
+                        recurringState.tone === 'cancelled'
+                          ? styles.recurringStatusTextCancelled
+                          : recurringState.tone === 'active'
+                            ? styles.recurringStatusTextActive
+                            : styles.recurringStatusTextPending,
+                      ]}>
+                        {recurringState.label}
+                      </Text>
+                    </View>
                   </View>
                 );
               })}
             </View>
           )}
-          <Button title="Refresh status" secondary onPress={load} />
+          <Button title="Refresh status" secondary onPress={refreshSubscription} />
         </>
       )}
     </ScrollView>
@@ -3110,7 +3278,7 @@ function Main({ onLogout, navigation }: any) {
     Home: 'home',
     Live: 'live-tv',
     Products: 'shopping-bag',
-    Cart: 'shopping-cart',
+    Subscription: 'workspace-premium',
     Profile: 'person',
   };
   const renderScreen = () => {
@@ -3119,8 +3287,8 @@ function Main({ onLogout, navigation }: any) {
         return <LiveScreen navigation={navigation} />;
       case 'Products':
         return <Products navigation={navigation} />;
-      case 'Cart':
-        return <Cart navigation={navigation} />;
+      case 'Subscription':
+        return <Subscription />;
       case 'Profile':
         return (
           <Profile
@@ -3236,6 +3404,7 @@ function AppContent() {
               )}
             </Stack.Screen>
             <Stack.Screen name="Product" component={Product} />
+            <Stack.Screen name="Cart" component={Cart} />
             <Stack.Screen name="Order" component={OrderDetails} />
             <Stack.Screen name="Video" component={VideoDetails} />
             <Stack.Screen name="Checkout" component={RazorpayCheckoutScreen} />
@@ -3469,6 +3638,10 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
+  activePlanCard: { borderColor: colors.gold, borderWidth: 2 },
+  planTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  activePlanPill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1, borderColor: colors.success, backgroundColor: '#0E2E1A', paddingHorizontal: 9, paddingVertical: 5 },
+  activePlanPillText: { color: '#86EFAC', fontSize: 11, fontWeight: '900' },
   planName: { color: colors.text, fontSize: 16, fontWeight: '900' },
   planPrice: {
     color: colors.gold,
@@ -3485,6 +3658,24 @@ const styles = StyleSheet.create({
   checkoutOptions: { gap: 10, marginVertical: 16 },
   productSubscriptionSection: { marginTop: 24, gap: 12 },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '900' },
+  recurringStatusPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 10,
+  },
+  recurringStatusCancelled: { backgroundColor: '#3F1115', borderColor: '#EF4444' },
+  recurringStatusActive: { backgroundColor: '#0E2E1A', borderColor: colors.success },
+  recurringStatusPending: { backgroundColor: '#35270D', borderColor: colors.gold },
+  recurringStatusText: { fontSize: 12, fontWeight: '900' },
+  recurringStatusTextCancelled: { color: '#FCA5A5' },
+  recurringStatusTextActive: { color: '#86EFAC' },
+  recurringStatusTextPending: { color: '#FCD34D' },
   checkoutOption: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 14, backgroundColor: colors.card },
   checkoutOptionSelected: { borderColor: colors.gold, backgroundColor: '#2A2114' },
   checkoutOptionHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },

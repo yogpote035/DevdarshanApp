@@ -94,6 +94,8 @@ export const subscriptionApi = {
     client.post('/payments/create-subscription', { plan_id }),
   verify: (payload: object) =>
     client.post('/payments/verify-subscription', payload),
+  reconcile: (payload: object = {}) =>
+    client.post('/payments/reconcile-subscription', payload),
   cancel: (id: string | number) =>
     client.post(`/payments/subscriptions/${id}/cancel`),
 };

@@ -127,6 +127,10 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // React Native's Android image pipeline excludes animated GIF decoding by
+    // default. Keep this aligned with RN 0.87.1's Fresco version so remote
+    // website banner GIFs animate in the existing <Image> component.
+    implementation("com.facebook.fresco:animated-gif:3.7.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

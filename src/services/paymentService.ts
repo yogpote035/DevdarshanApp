@@ -2,6 +2,36 @@ import RazorpayCheckout from 'react-native-razorpay';
 import { orderApi, productSubscriptionApi, subscriptionApi } from '../api/client';
 import { environment } from '../config/environment';
 
+const wait = (milliseconds: number) =>
+  new Promise<void>(resolve => setTimeout(() => resolve(), milliseconds));
+
+async function reconcileSubscriptionWithRetry(
+  subscriptionId: string,
+  planId?: number | string,
+  attempts = 6,
+) {
+  let lastError: any;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await wait(2000);
+    try {
+      return await subscriptionApi.reconcile({
+        razorpay_subscription_id: subscriptionId,
+        plan_id: planId,
+      });
+    } catch (error) {
+      lastError = error;
+      try {
+        // Razorpay may complete authorization under a replacement mandate ID.
+        // Use the same account-level recovery as the Refresh status action.
+        return await subscriptionApi.reconcile({});
+      } catch (searchError) {
+        lastError = searchError;
+      }
+    }
+  }
+  throw lastError;
+}
+
 export async function payForOrder(order: any, user: any) {
   if (order?.isMock) {
     throw new Error('Razorpay is not configured on the server. Payment was not started.');
@@ -65,25 +95,36 @@ export async function payForSubscription(
     paymentSubscription?.subscription_id ||
     paymentSubscription?.id;
   if (!subscriptionId) throw new Error('Missing Razorpay subscription');
-  const result = await RazorpayCheckout.open({
-    key:
-      subscription?.key ||
-      paymentSubscription.key ||
-      paymentSubscription.keyId ||
-      paymentSubscription.key_id ||
-      environment.razorpayKeyId,
-    subscription_id: subscriptionId,
-    name: 'Dev Darshan Live',
-    description: `${plan?.plan_name || 'Premium'} subscription`,
-    prefill: { name: user?.full_name || '', contact: user?.phone || '' },
-    theme: { color: '#F59E0B' },
-  });
-  return subscriptionApi.verify({
-    razorpay_subscription_id: result.razorpay_subscription_id || subscriptionId,
-    razorpay_payment_id: result.razorpay_payment_id,
-    razorpay_signature: result.razorpay_signature,
-    plan_id: plan?.id,
-  });
+  if (subscription?.reconcileRequired || paymentSubscription?.reconcileRequired) {
+    return reconcileSubscriptionWithRetry(subscriptionId, plan?.id);
+  }
+  try {
+    const result = await RazorpayCheckout.open({
+      key:
+        subscription?.key ||
+        paymentSubscription.key ||
+        paymentSubscription.keyId ||
+        paymentSubscription.key_id ||
+        environment.razorpayKeyId,
+      subscription_id: subscriptionId,
+      name: 'Dev Darshan Live',
+      description: `${plan?.plan_name || 'Premium'} subscription`,
+      prefill: { name: user?.full_name || '', contact: user?.phone || '' },
+      theme: { color: '#F59E0B' },
+    });
+    return subscriptionApi.verify({
+      razorpay_subscription_id: result.razorpay_subscription_id || subscriptionId,
+      razorpay_payment_id: result.razorpay_payment_id,
+      razorpay_signature: result.razorpay_signature,
+      plan_id: plan?.id,
+    });
+  } catch (checkoutError) {
+    try {
+      return await reconcileSubscriptionWithRetry(subscriptionId, plan?.id);
+    } catch {
+      throw checkoutError;
+    }
+  }
 }
 
 export async function payForProductSubscription(

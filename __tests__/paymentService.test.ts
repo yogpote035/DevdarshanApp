@@ -42,6 +42,27 @@ test('uses the public key and subscription ID returned by the backend', async ()
   verify.mockRestore();
 });
 
+test('retries reconciliation when Android reports an error before mandate activation', async () => {
+  jest.useFakeTimers();
+  const checkoutError = new Error('Auto authorization failed');
+  (RazorpayCheckout.open as jest.Mock).mockRejectedValue(checkoutError);
+  const reconcile = jest
+    .spyOn(subscriptionApi, 'reconcile')
+    .mockRejectedValueOnce(new Error('Mandate is still pending'))
+    .mockResolvedValueOnce({ data: { success: true } } as any);
+
+  const payment = payForSubscription(
+    { key: 'rzp_test_from_server', subscription_id: 'sub_delayed_123' },
+    { id: 11, plan_name: 'Yearly' },
+    {},
+  );
+  await expect(payment).resolves.toEqual({ data: { success: true } });
+  expect(reconcile).toHaveBeenCalledTimes(2);
+  expect(reconcile).toHaveBeenLastCalledWith({});
+  reconcile.mockRestore();
+  jest.useRealTimers();
+});
+
 test('verifies a product subscription after native authorization', async () => {
   (RazorpayCheckout.open as jest.Mock).mockResolvedValue({
     razorpay_subscription_id: 'sub_product_123',

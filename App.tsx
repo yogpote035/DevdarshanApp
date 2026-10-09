@@ -309,6 +309,37 @@ const mediaUrl = (value: any) => {
   return `${API_BASE_URL.replace(/\/api\/?$/, '')}${value.startsWith('/') ? '' : '/'
     }${value}`;
 };
+const BannerMedia = ({ image, title }: { image: any; title?: string }) => {
+  const uri = mediaUrl(image);
+  if (!uri) return null;
+  if (!/\.gif(?:[?#]|$)/i.test(uri)) {
+    return <Image source={{ uri }} style={styles.bannerImage} />;
+  }
+  const escapedUri = uri
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const escapedTitle = String(title || 'Animated banner')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return (
+    <WebView
+      accessibilityLabel={title || 'Animated banner'}
+      source={{
+        html: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head><body><img src="${escapedUri}" alt="${escapedTitle}"></body><style>html,body,img{width:100%;height:100%;margin:0;padding:0;background:#111;overflow:hidden}img{display:block;object-fit:cover}</style></html>`,
+        baseUrl: API_BASE_URL.replace(/\/api\/?$/, ''),
+      }}
+      pointerEvents="none"
+      scrollEnabled={false}
+      javaScriptEnabled={false}
+      originWhitelist={['https://*']}
+      style={styles.bannerImage}
+    />
+  );
+};
 const formatUserDate = (value: any, fallback = '') => {
   if (!value) return fallback;
   const date = value instanceof Date ? value : new Date(value);
@@ -500,10 +531,7 @@ const Home = ({ navigation }: any) => {
                   onPress={() => openBanner(banner)}
                   style={styles.bannerCard}
                 >
-                  <Image
-                    source={{ uri: mediaUrl(banner.image) }}
-                    style={styles.bannerImage}
-                  />
+                  <BannerMedia image={banner.image} title={banner.title} />
                   <View style={styles.bannerShade}>
                     <Text style={styles.bannerTitle}>{banner.title}</Text>
                     <Text style={styles.bannerAction}>Watch now</Text>

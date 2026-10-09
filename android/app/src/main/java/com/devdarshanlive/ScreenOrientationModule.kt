@@ -1,6 +1,5 @@
 package com.devdarshanlive
 
-import android.content.pm.ActivityInfo
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
@@ -47,16 +46,8 @@ class ScreenOrientationModule(reactContext: ReactApplicationContext) :
   fun removeListeners(count: Int) = Unit
 
   @ReactMethod
-  fun setLandscape() {
-    reactApplicationContext.currentActivity?.runOnUiThread {
-      reactApplicationContext.currentActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    }
-  }
+  fun setLandscape() = Unit
 
   @ReactMethod
-  fun setPortrait() {
-    reactApplicationContext.currentActivity?.runOnUiThread {
-      reactApplicationContext.currentActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-    }
-  }
+  fun setPortrait() = Unit
 }

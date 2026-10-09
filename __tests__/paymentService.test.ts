@@ -125,3 +125,38 @@ test('resumes an already authenticated product mandate without reopening Razorpa
 
   expect(RazorpayCheckout.open).not.toHaveBeenCalled();
 });
+
+test('normalizes wrapped snake-case product mandate setup without changing verify payload', async () => {
+  (RazorpayCheckout.open as jest.Mock).mockResolvedValue({
+    razorpay_payment_id: 'pay_wrapped_123',
+    razorpay_signature: 'wrapped_signature',
+  });
+  const verify = jest
+    .spyOn(productSubscriptionApi, 'verify')
+    .mockResolvedValue({ data: { success: true } } as any);
+
+  await payForProductSubscription(
+    91,
+    { data: { key_id: 'rzp_test_wrapped', razorpay_subscription_id: 'sub_wrapped_123' } },
+    {},
+  );
+
+  expect(RazorpayCheckout.open).toHaveBeenCalledWith(
+    expect.objectContaining({ key: 'rzp_test_wrapped', subscription_id: 'sub_wrapped_123' }),
+  );
+  expect(verify).toHaveBeenCalledWith({
+    orderId: 91,
+    razorpay_subscription_id: 'sub_wrapped_123',
+    razorpay_payment_id: 'pay_wrapped_123',
+    razorpay_signature: 'wrapped_signature',
+  });
+  verify.mockRestore();
+});
+
+test('surfaces a backend setup rejection before opening Razorpay', async () => {
+  await expect(
+    payForProductSubscription(42, { success: false, message: 'Offer is unavailable.' }, {}),
+  ).rejects.toThrow('Offer is unavailable.');
+
+  expect(RazorpayCheckout.open).not.toHaveBeenCalled();
+});

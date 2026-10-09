@@ -162,18 +162,27 @@ export async function payForProductSubscription(
   setup: any,
   user: any,
 ) {
-  if (setup?.alreadyAuthorized) {
-    return { data: setup };
+  // Keep this boundary tolerant of both the current API response and older
+  // clients/services that pass the full Axios response or snake_case fields.
+  const setupData = setup?.data || setup?.subscription || setup;
+  if (setupData?.success === false) {
+    throw new Error(setupData.message || 'Unable to set up recurring authorization.');
   }
-  if (setup?.isMock) {
-    return { data: setup };
+  if (setupData?.alreadyAuthorized || setupData?.already_authorized) {
+    return { data: setupData };
   }
-  if (!setup?.subscriptionId || !setup?.key) {
+  if (setupData?.isMock || setupData?.is_mock) {
+    return { data: setupData };
+  }
+  const subscriptionId =
+    setupData?.subscriptionId || setupData?.subscription_id || setupData?.razorpay_subscription_id;
+  const key = setupData?.key || setupData?.keyId || setupData?.key_id;
+  if (!subscriptionId || !key) {
     throw new Error('Missing recurring subscription setup.');
   }
   const result = await RazorpayCheckout.open({
-    key: setup.key,
-    subscription_id: setup.subscriptionId,
+    key,
+    subscription_id: subscriptionId,
     name: 'Dev Darshan Live Store',
     description: 'Authorize Dev Darshan Premium subscription',
     prefill: { name: user?.full_name || '', contact: user?.phone || '' },
@@ -184,7 +193,7 @@ export async function payForProductSubscription(
   }
   const verification = await productSubscriptionApi.verify({
     orderId,
-    razorpay_subscription_id: result.razorpay_subscription_id || setup.subscriptionId,
+    razorpay_subscription_id: result.razorpay_subscription_id || subscriptionId,
     razorpay_payment_id: result.razorpay_payment_id,
     razorpay_signature: result.razorpay_signature,
   });

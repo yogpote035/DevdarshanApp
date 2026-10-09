@@ -267,10 +267,7 @@ const Header = ({ title: _title, onMenu, onLayout }: any) => {
     <View style={styles.headerRow} onLayout={onLayout}>
       <View style={styles.brand}>
         {branding.logo ? (
-          <Image
-            source={{ uri: mediaUrl(branding.logo) }}
-            style={styles.brandImage}
-          />
+          <ServerImage image={branding.logo} title="Dev Darshan Live logo" style={styles.brandImage} />
         ) : (
           <Text style={styles.brandFallback}>ॐ</Text>
         )}
@@ -309,12 +306,27 @@ const mediaUrl = (value: any) => {
   return `${API_BASE_URL.replace(/\/api\/?$/, '')}${value.startsWith('/') ? '' : '/'
     }${value}`;
 };
-const BannerMedia = ({ image, title }: { image: any; title?: string }) => {
+const ServerImage = ({
+  image,
+  title,
+  style,
+  resizeMode = 'cover',
+}: {
+  image: any;
+  title?: string;
+  style: any;
+  resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';
+}) => {
   const uri = mediaUrl(image);
   if (!uri) return null;
-  if (!/\.gif(?:[?#]|$)/i.test(uri)) {
-    return <Image source={{ uri }} style={styles.bannerImage} />;
+  if (!/^data:image\/gif/i.test(uri) && !/\.gif(?:[?#]|$)/i.test(uri)) {
+    return <Image source={{ uri }} style={style} resizeMode={resizeMode} />;
   }
+  const objectFit = resizeMode === 'stretch'
+    ? 'fill'
+    : resizeMode === 'center'
+      ? 'contain'
+      : resizeMode;
   const escapedUri = uri
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
@@ -329,14 +341,15 @@ const BannerMedia = ({ image, title }: { image: any; title?: string }) => {
     <WebView
       accessibilityLabel={title || 'Animated banner'}
       source={{
-        html: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head><body><img src="${escapedUri}" alt="${escapedTitle}"></body><style>html,body,img{width:100%;height:100%;margin:0;padding:0;background:#111;overflow:hidden}img{display:block;object-fit:cover}</style></html>`,
+        html: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body,img{width:100%;height:100%;margin:0;padding:0;background:#111;overflow:hidden}img{display:block;object-fit:${objectFit}}</style></head><body><img src="${escapedUri}" alt="${escapedTitle}"></body></html>`,
         baseUrl: API_BASE_URL.replace(/\/api\/?$/, ''),
       }}
       pointerEvents="none"
       scrollEnabled={false}
       javaScriptEnabled={false}
-      originWhitelist={['https://*']}
-      style={styles.bannerImage}
+      originWhitelist={['https://*', 'http://*', 'data:*']}
+      overScrollMode="never"
+      style={style}
     />
   );
 };
@@ -363,10 +376,7 @@ const AuthBrand = () => {
   return (
     <View style={styles.authBrand}>
       {branding.logo ? (
-        <Image
-          source={{ uri: mediaUrl(branding.logo) }}
-          style={styles.authLogo}
-        />
+        <ServerImage image={branding.logo} title="Dev Darshan Live logo" style={styles.authLogo} />
       ) : (
         <Text style={styles.authLogoFallback}>ॐ</Text>
       )}
@@ -531,7 +541,7 @@ const Home = ({ navigation }: any) => {
                   onPress={() => openBanner(banner)}
                   style={styles.bannerCard}
                 >
-                  <BannerMedia image={banner.image} title={banner.title} />
+                  <ServerImage image={banner.image} title={banner.title} style={styles.bannerImage} />
                   <View style={styles.bannerShade}>
                     <Text style={styles.bannerTitle}>{banner.title}</Text>
                     <Text style={styles.bannerAction}>Watch now</Text>
@@ -583,10 +593,7 @@ const Home = ({ navigation }: any) => {
                     ]}
                   >
                     {category.image ? (
-                      <Image
-                        source={{ uri: mediaUrl(category.image) }}
-                        style={styles.categoryImage}
-                      />
+                      <ServerImage image={category.image} title={category.name} style={styles.categoryImage} />
                     ) : (
                       <MaterialIcons
                         name="temple-hindu"
@@ -624,12 +631,7 @@ const Home = ({ navigation }: any) => {
                   onPress={() => openVideo(item)}
                   style={styles.liveCard}
                 >
-                  <Image
-                    source={{
-                      uri: mediaUrl(item.thumbnail || item.thumbnail_url),
-                    }}
-                    style={styles.liveImage}
-                  />
+                  <ServerImage image={item.thumbnail || item.thumbnail_url} title={item.title} style={styles.liveImage} />
                   <View style={styles.liveBadge}>
                     <MaterialIcons name="radio" size={12} color={colors.text} />
                     <Text style={styles.liveBadgeText}>LIVE</Text>
@@ -666,12 +668,7 @@ const Home = ({ navigation }: any) => {
                     onPress={() => openVideo(item)}
                     style={styles.featuredCard}
                   >
-                    <Image
-                      source={{
-                        uri: mediaUrl(item.thumbnail || item.thumbnail_url),
-                      }}
-                      style={styles.featuredImage}
-                    />
+                    <ServerImage image={item.thumbnail || item.thumbnail_url} title={item.title} style={styles.featuredImage} />
                     <Text numberOfLines={2} style={styles.cardTitle}>
                       {item.title}
                     </Text>
@@ -689,12 +686,7 @@ const Home = ({ navigation }: any) => {
                   onPress={() => openVideo(item)}
                   style={styles.featuredCard}
                 >
-                  <Image
-                    source={{
-                      uri: mediaUrl(item.thumbnail || item.thumbnail_url),
-                    }}
-                    style={styles.featuredImage}
-                  />
+                  <ServerImage image={item.thumbnail || item.thumbnail_url} title={item.title} style={styles.featuredImage} />
                   <Text numberOfLines={2} style={styles.cardTitle}>
                     {item.title}
                   </Text>
@@ -783,10 +775,7 @@ const LiveScreen = ({ navigation }: any) => {
               onPress={() => openVideoWithAd(navigation, item.id)}
               style={styles.liveCard}
             >
-              <Image
-                source={{ uri: mediaUrl(item.thumbnail || item.thumbnail_url) }}
-                style={styles.liveImage}
-              />
+              <ServerImage image={item.thumbnail || item.thumbnail_url} title={item.title} style={styles.liveImage} />
               <View style={styles.liveBadge}>
                 <MaterialIcons name="radio" size={12} color={colors.text} />
                 <Text style={styles.liveBadgeText}>DEV DARSHAN LIVE</Text>
@@ -985,7 +974,7 @@ const VideoDetails = ({ route, navigation }: any) => {
         <>
           <Pressable onPress={!playing ? play : undefined} style={pictureInPicture ? styles.pictureInPictureFrame : styles.playerFrame}>
             {playing && !fullscreen ? <WebView key={pictureInPicture ? 'pip-player' : 'inline-player'} source={pictureInPicture ? pictureInPicturePlayerSource : playerSource} pointerEvents={pictureInPicture ? 'none' : 'auto'} style={styles.playerImage} javaScriptEnabled domStorageEnabled thirdPartyCookiesEnabled allowsFullscreenVideo mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback originWhitelist={['*']} onShouldStartLoadWithRequest={request => request.url.includes('/embed/') || request.url === 'about:blank'} onError={() => toast('This live stream cannot play inside the app')} /> : thumbnail && (
-              <Image source={{ uri: thumbnail }} style={styles.playerImage} />
+              <ServerImage image={thumbnail} title={video?.title} style={styles.playerImage} />
             )}
             {!playing && <><View style={styles.playerShade} /><View style={styles.playCircle}><MaterialIcons name="play-arrow" size={42} color={colors.text} /></View></>}
             {!pictureInPicture && <View style={styles.playerLive}>
@@ -1054,12 +1043,7 @@ const VideoDetails = ({ route, navigation }: any) => {
                   onPress={() => navigation.push('Video', { id: item.id })}
                   style={styles.relatedCard}
                 >
-                  <Image
-                    source={{
-                      uri: mediaUrl(item.thumbnail || item.thumbnail_url),
-                    }}
-                    style={styles.relatedImage}
-                  />
+                  <ServerImage image={item.thumbnail || item.thumbnail_url} title={item.title} style={styles.relatedImage} />
                   <Text numberOfLines={2} style={styles.cardTitle}>
                     {item.title}
                   </Text>
@@ -1490,10 +1474,7 @@ const Products = ({ navigation }: any) => {
                 >
                   <View style={styles.productImageWrap}>
                     {item.image || item.imageUrl ? (
-                      <Image
-                        source={{ uri: mediaUrl(item.image || item.imageUrl) }}
-                        style={styles.productImage}
-                      />
+                      <ServerImage image={item.image || item.imageUrl} title={item.name} style={styles.productImage} />
                     ) : (
                       <MaterialIcons name="spa" size={54} color={colors.gold} />
                     )}
@@ -1593,7 +1574,7 @@ const Product = ({ route }: any) => {
       {error ? <Text style={styles.error}>{error}</Text> : !product ? (
         <View style={styles.loading}><ActivityIndicator color={colors.gold} /><Text style={styles.muted}>Loading product...</Text></View>
       ) : <>
-        {product.image || product.imageUrl ? <Image source={{ uri: mediaUrl(product.image || product.imageUrl) }} style={styles.productDetailImage} /> : null}
+        {product.image || product.imageUrl ? <ServerImage image={product.image || product.imageUrl} title={product.name} style={styles.productDetailImage} /> : null}
         <Text style={styles.hero}>{product.name}</Text>
         <Text style={styles.storePrice}>₹{Number(product.price || 0).toFixed(2)}</Text>
         <Text style={styles.subtitle}>{product.description || product.short_description || 'Devotional product details.'}</Text>
@@ -1662,10 +1643,7 @@ const Cart = ({ navigation }: any) => {
             contentContainerStyle={styles.list}
             renderItem={({ item }: any) => (
               <View style={styles.cartItem}>
-                <Image
-                  source={{ uri: mediaUrl(item.product?.image) }}
-                  style={styles.cartImage}
-                />
+                <ServerImage image={item.product?.image} title={item.product?.name} style={styles.cartImage} />
                 <View style={styles.cartItemInfo}>
                   <Text numberOfLines={1} style={styles.cardTitle}>
                     {item.product?.name || 'Product'}
@@ -2033,10 +2011,7 @@ const Notifications = () => {
         ]}
       >
         {notification.image ? (
-          <Image
-            source={{ uri: mediaUrl(notification.image) }}
-            style={styles.notificationImage}
-          />
+          <ServerImage image={notification.image} title={notification.title} style={styles.notificationImage} />
         ) : (
           <View style={styles.notificationIcon}>
             <MaterialIcons name="notifications" size={20} color={colors.gold} />
@@ -2408,7 +2383,7 @@ const OrderDetails = ({ route, navigation }: any) => {
           const product = line.product || line.Product || line;
           const image = product.image || product.image_url || line.image;
           return <Pressable key={String(line.id || index)} style={styles.orderLine} onPress={() => product.id && navigation.navigate('Product', { id: product.id })}>
-            <View style={styles.thumbWrap}>{image ? <Image source={{ uri: mediaUrl(image) }} style={styles.thumbImage} /> : <View style={styles.thumbFallback}><MaterialIcons name="shopping-bag" size={20} color={colors.gold} /></View>}</View>
+            <View style={styles.thumbWrap}>{image ? <ServerImage image={image} title={product.name || product.title} style={styles.thumbImage} /> : <View style={styles.thumbFallback}><MaterialIcons name="shopping-bag" size={20} color={colors.gold} /></View>}</View>
             <View style={styles.mediaBody}><Text style={styles.mediaTitle}>{product.name || product.title || 'Devotional product'}</Text><Text style={styles.mediaMetaText}>Qty: {line.quantity || 1} · ₹{Number(line.unit_price ?? line.price ?? product.price ?? 0).toFixed(2)}</Text></View>
             <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
           </Pressable>;
@@ -2969,10 +2944,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
               >
                 <View style={styles.thumbWrap}>
                   {imageUri ? (
-                    <Image
-                      source={{ uri: mediaUrl(imageUri) }}
-                      style={styles.thumbImage}
-                    />
+                    <ServerImage image={imageUri} title={mediaTitle} style={styles.thumbImage} />
                   ) : (
                     <View style={styles.thumbFallback}>
                       <MaterialIcons name="play-arrow" size={18} color={colors.gold} />

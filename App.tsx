@@ -29,7 +29,7 @@ import {
   ToastAndroid,
   View,
 } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContainer, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createDrawerNavigator } from '@react-navigation/drawer';
@@ -1731,6 +1731,7 @@ const Cart = ({ navigation }: any) => {
   );
 };
 const RazorpayCheckoutScreen = ({ navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const [fields, setFields] = useState({
     full_name: '',
     phone: '',
@@ -1839,7 +1840,11 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     }
   };
   return (
-    <ScrollView style={styles.screen}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 24 }}
+      keyboardShouldPersistTaps="handled"
+    >
       <Header title="Checkout" />
       <Text style={styles.subtitle}>Your payment is secured by Razorpay.</Text>
       {Array.isArray(preview?.availablePaymentOptions) && (
@@ -3274,6 +3279,7 @@ const LiveTabIndicator = () => {
 };
 
 function Main({ onLogout, navigation }: any) {
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState('Home');
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const tabIcons: any = {
@@ -3308,7 +3314,15 @@ function Main({ onLogout, navigation }: any) {
       <View style={styles.mainTabScene}>
         {renderScreen()}
       </View>
-      <View style={styles.mainTabBar}>
+      <View
+        style={[
+          styles.mainTabBar,
+          {
+            minHeight: 64 + insets.bottom,
+            paddingBottom: Math.max(insets.bottom, 6),
+          },
+        ]}
+      >
         {Object.keys(tabIcons).map(tab => {
           const active = activeTab === tab;
           const color = active ? colors.gold : colors.muted;
@@ -3324,7 +3338,14 @@ function Main({ onLogout, navigation }: any) {
                 <MaterialIcons name={tabIcons[tab]} size={28} color={color} />
                 {tab === 'Live' && <LiveTabIndicator />}
               </View>
-              <Text style={[styles.mainTabLabel, { color }]}>{tab}</Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[styles.mainTabLabel, { color }]}
+              >
+                {tab}
+              </Text>
             </Pressable>
           );
         })}
@@ -3467,23 +3488,27 @@ const styles = StyleSheet.create({
   profileFixedHeader: { paddingHorizontal: 20, paddingTop: 20, backgroundColor: colors.bg, zIndex: 1 },
   profileScroll: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 20 },
   mainTabBar: {
-    minHeight: 68,
+    minHeight: 64,
     flexDirection: 'row',
+    alignItems: 'flex-start',
     backgroundColor: colors.card,
     borderTopColor: colors.border,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   mainTabButton: {
     flex: 1,
+    minHeight: 58,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
+    paddingTop: 7,
+    paddingBottom: 5,
+    paddingHorizontal: 4,
   },
   mainTabIconWrap: { position: 'relative' },
   liveTabIndicator: { position: 'absolute', top: -3, right: -7, width: 8, height: 8 },
   liveTabPulse: { position: 'absolute', top: 0, left: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.live },
   liveTabDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.live },
-  mainTabLabel: { fontSize: 12, marginTop: 3 },
+  mainTabLabel: { width: '100%', fontSize: 12, marginTop: 3, textAlign: 'center' },
   policyContent: { paddingBottom: 36 }, policyHero: { color: colors.text, fontSize: 28, fontWeight: '900', textAlign: 'center', marginTop: 28 }, policyDate: { color: colors.gold, fontSize: 12, fontWeight: '800', textAlign: 'center', marginTop: 7 }, policyIntro: { color: colors.muted, fontSize: 14, lineHeight: 22, marginTop: 24 }, policySection: { borderTopColor: colors.border, borderTopWidth: 1, paddingTop: 16, marginTop: 18 }, policyHeading: { color: colors.gold, fontSize: 16, fontWeight: '900', marginBottom: 8 }, policyText: { color: colors.muted, fontSize: 14, lineHeight: 22 }, policyContact: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 16, marginTop: 24 },
   adBanner: { alignItems: 'center', minHeight: 52, marginVertical: 8, overflow: 'hidden' },
   videoContent: { paddingBottom: 32 },

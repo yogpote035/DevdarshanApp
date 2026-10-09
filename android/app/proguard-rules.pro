@@ -8,3 +8,8 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Room creates generated database implementations through reflection. R8 can
+# otherwise remove their no-argument constructors in a minified release build,
+# which makes WorkManager crash during AndroidX Startup before the app opens.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }

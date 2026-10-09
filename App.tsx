@@ -1759,7 +1759,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
   }, []);
   const authorizeRecurringPayment = async (orderId: string | number, user: any) => {
     const setupResponse = await productSubscriptionApi.setup(orderId);
-    await payForProductSubscription(orderId, setupResponse.data, user);
+    return payForProductSubscription(orderId, setupResponse.data, user);
   };
   const pay = async () => {
     const validationErrors = validateDeliveryFields(fields);
@@ -1774,7 +1774,6 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     }
     setLoading(true);
     setError('');
-    let paidOfferOrderId: string | number | undefined;
     try {
       const checkoutPayload = {
         paymentMode,
@@ -1794,18 +1793,19 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         authApi.profile(),
       ]);
       const user = profileResponse.data?.user || profileResponse.data;
-      await payForOrder(
-        orderResponse.data,
-        user,
-      );
       const order = orderResponse.data?.order || orderResponse.data;
-      if (paymentMode === 'subscription_offer') {
-        paidOfferOrderId = order?.id;
-        if (!paidOfferOrderId) throw new Error('Paid order ID is missing. Contact support before retrying.');
-        await authorizeRecurringPayment(paidOfferOrderId, user);
+      if (orderResponse.data?.requiresMandate) {
+        if (!order?.id) throw new Error('Order ID is missing. Contact support before retrying.');
+        await authorizeRecurringPayment(order.id, user);
+        toast('Autopay authorized. Order confirmed');
+        navigation.navigate('Order', { id: order.id });
+        return;
       }
+
+      await payForOrder(orderResponse.data, user);
       toast('Payment successful');
-      navigation.navigate('Main');
+      if (order?.id) navigation.navigate('Order', { id: order.id });
+      else navigation.navigate('Main');
     } catch (e: any) {
       const resumeOrderId = e.response?.data?.resumeOrderId;
       if (e.response?.status === 409 && resumeOrderId) {
@@ -1829,13 +1829,11 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         .toLowerCase()
         .includes('cancel');
       setError(
-        paidOfferOrderId
-          ? 'Your ₹1 product payment succeeded, but recurring authorization is still pending. Return to checkout to resume it.'
-          : cancelled
+        cancelled
           ? 'Payment cancelled.'
           : e.response?.data?.message || e.message || 'Payment failed.',
       );
-      toast(paidOfferOrderId ? 'Recurring authorization pending' : cancelled ? 'Payment cancelled' : 'Payment failed');
+      toast(cancelled ? 'Payment cancelled' : 'Payment failed');
     } finally {
       setLoading(false);
     }
@@ -1854,7 +1852,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
                 key={mode}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                accessibilityLabel={isOffer ? '₹1 offer with recurring Premium plan' : 'Direct product purchase'}
+                accessibilityLabel={isOffer ? 'Free product with recurring Premium plan' : 'Direct product purchase'}
                 onPress={() => {
                   setPaymentMode(mode);
                   if (!isOffer) setRecurringConsent(false);
@@ -1862,12 +1860,16 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
                 style={[styles.checkoutOption, selected && styles.checkoutOptionSelected]}
               >
                 <View style={styles.checkoutOptionHeader}>
-                  <Text style={styles.checkoutOptionTitle}>{isOffer ? '₹1 offer + Premium plan' : 'Direct purchase'}</Text>
-                  <Text style={styles.checkoutOptionPrice}>₹{Number(isOffer ? preview.offerSubtotal || 1 : preview.total || 0).toFixed(2)}</Text>
+                  <Text style={styles.checkoutOptionTitle}>
+                    {isOffer
+                      ? `Free today + plan after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days`
+                      : 'Direct purchase'}
+                  </Text>
+                  <Text style={styles.checkoutOptionPrice}>₹{Number(isOffer ? 0 : preview.total || 0).toFixed(2)}</Text>
                 </View>
                 <Text style={styles.checkoutOptionDescription}>
                   {isOffer
-                    ? `₹1 now, then ₹${Number(preview?.products?.[0]?.recurringAmount || 0).toFixed(2)} after ${preview?.products?.[0]?.product?.subscription_trial_days || 7} days and each selected plan cycle until cancelled.`
+                    ? `Authorize one Autopay mandate. The product is confirmed after authentication; ₹${Number(preview?.products?.[0]?.recurringAmount || 0).toFixed(2)} is charged after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days and each selected plan cycle until cancelled.`
                     : 'Pay the full product amount once.'}
                 </Text>
               </Pressable>
@@ -1877,9 +1879,9 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       )}
       {paymentMode === 'subscription_offer' && (
         <View style={styles.recurringNotice}>
-          <Text style={styles.recurringNoticeTitle}>Recurring payment authorization</Text>
+          <Text style={styles.recurringNoticeTitle}>Free product with Autopay mandate</Text>
           <Text style={styles.recurringNoticeText}>
-            Razorpay may show a separate refundable mandate authorization hold. It is not the ₹1 product charge or the recurring plan amount; Razorpay shows the exact amount.
+            Product charge today: ₹0.00. This checkout only authorizes Autopay. Your bank or Razorpay may display its own authorization requirement on the mandate screen.
           </Text>
           <Pressable
             accessibilityRole="checkbox"
@@ -1924,11 +1926,11 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       <Text style={styles.total}>
         Payable: ₹
         {paymentMode === 'subscription_offer'
-          ? preview?.offerSubtotal || 1
+          ? '0.00'
           : preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
       </Text>
       <Button
-        title={paymentMode === 'subscription_offer' ? 'Pay ₹1 and authorize plan' : 'Pay securely with Razorpay'}
+        title={paymentMode === 'subscription_offer' ? 'Authorize Autopay & Confirm Order' : 'Pay securely with Razorpay'}
         loading={loading}
         onPress={pay}
       />

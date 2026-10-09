@@ -105,14 +105,23 @@ test('verifies a product subscription after native authorization', async () => {
   verify.mockRestore();
 });
 
-test('does not open Razorpay or verify a mock product subscription', async () => {
+test('accepts a backend-confirmed mock product mandate without opening Razorpay', async () => {
   const verify = jest.spyOn(productSubscriptionApi, 'verify');
 
   await expect(
     payForProductSubscription(42, { isMock: true }, {}),
-  ).rejects.toThrow();
+  ).resolves.toEqual({ data: { isMock: true } });
 
   expect(RazorpayCheckout.open).not.toHaveBeenCalled();
   expect(verify).not.toHaveBeenCalled();
   verify.mockRestore();
+});
+
+test('resumes an already authenticated product mandate without reopening Razorpay', async () => {
+  const setup = { alreadyAuthorized: true, order: { id: 42 } };
+
+  await expect(payForProductSubscription(42, setup, {}))
+    .resolves.toEqual({ data: setup });
+
+  expect(RazorpayCheckout.open).not.toHaveBeenCalled();
 });

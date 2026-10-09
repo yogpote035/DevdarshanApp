@@ -309,6 +309,16 @@ const mediaUrl = (value: any) => {
   return `${API_BASE_URL.replace(/\/api\/?$/, '')}${value.startsWith('/') ? '' : '/'
     }${value}`;
 };
+const formatUserDate = (value: any, fallback = '') => {
+  if (!value) return fallback;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+};
 const AuthBrand = () => {
   const [branding, setBranding] = useState<any>({});
   useEffect(() => {
@@ -2015,9 +2025,7 @@ const Notifications = () => {
             {notification.message || 'You have a new update.'}
           </Text>
           <Text style={styles.notificationDate}>
-            {notification.created_at
-              ? new Date(notification.created_at).toLocaleDateString()
-              : ''}
+            {formatUserDate(notification.created_at)}
           </Text>
         </View>
       </Pressable>
@@ -2196,16 +2204,7 @@ const Subscription = () => {
   const activePlanPrice = activePlan
     ? Number(activePlan.price)
     : Number(sub?.SubscriptionPlan?.price ?? sub?.amount ?? 0);
-  const formattedExpiry = (() => {
-    if (!sub?.end_date) return '';
-    const expiry = new Date(sub.end_date);
-    if (Number.isNaN(expiry.getTime())) return '';
-    return expiry.toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  })();
+  const formattedExpiry = formatUserDate(sub?.end_date);
   return (
     <ScrollView
       style={[styles.screen, styles.stickyScreen]}
@@ -2290,7 +2289,7 @@ const Subscription = () => {
                     <Text style={styles.planDescription}>
                       ₹{Number(item.recurring_amount || 0).toFixed(2)} recurring
                       {showNextCharge
-                        ? ` · Next charge ${new Date(item.next_charge_at).toLocaleDateString('en-IN')}`
+                        ? ` · Next charge ${formatUserDate(item.next_charge_at)}`
                         : recurringState.tone === 'pending'
                           ? ' · Awaiting payment authorization'
                           : hasCurrentSchedule
@@ -2374,7 +2373,7 @@ const OrderDetails = ({ route, navigation }: any) => {
           <Text style={styles.profileEyebrow}>ORDER #{order.order_number || order.id}</Text>
           <Text style={styles.orderDetailTotal}>₹{orderAmount(order).toFixed(2)}</Text>
           <Text style={styles.orderStatusBadge}>{String(order.status || order.payment_status || 'PAID').toUpperCase()}</Text>
-          <Text style={styles.mediaMetaText}>{order.created_at || order.date || ''}</Text>
+          <Text style={styles.mediaMetaText}>{formatUserDate(order.created_at || order.date)}</Text>
         </View>
         <Text style={styles.section}>Items</Text>
         {lines.length ? lines.map((line: any, index: number) => {
@@ -2631,8 +2630,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
           </Text>
           <Text style={styles.membershipNote}>
             {user?.subscription
-              ? `Your subscription is active. Expiration: ${user.subscription.end_date || '—'
-              }`
+              ? `Your subscription is active. Expires on ${formatUserDate(user.subscription.end_date, '—')}`
               : 'Unlock premium devotional content.'}
           </Text>
         </View>
@@ -2711,7 +2709,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
                     Referred: {item.name || item.referred_user || 'Devotee'}
                   </Text>
                   <Text style={styles.historyDate}>
-                    {item.created_at || 'Recently received'}
+                    {formatUserDate(item.created_at, 'Recently received')}
                   </Text>
                 </View>
               ))
@@ -2731,7 +2729,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
                     {item.status || 'Pending'} via {item.method || 'UPI'}
                   </Text>
                   <Text style={styles.historyDate}>
-                    {item.created_at || 'Recently requested'}
+                    {formatUserDate(item.created_at, 'Recently requested')}
                   </Text>
                 </View>
               ))
@@ -2901,10 +2899,12 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
               orderLine?.name ||
               item?.name ||
               'Devotional content';
-            const metaText =
+            const metaText = formatUserDate(
               activeSection === 'orders'
-                ? item?.created_at || item?.date || 'Recently ordered'
-                : item?.created_at || item?.watched_at || item?.date || 'Recently updated';
+                ? item?.created_at || item?.date
+                : item?.created_at || item?.watched_at || item?.date,
+              activeSection === 'orders' ? 'Recently ordered' : 'Recently updated',
+            );
             const amountText =
               activeSection === 'orders'
                 ? `₹${orderAmount(item).toFixed(2)}`

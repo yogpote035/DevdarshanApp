@@ -184,7 +184,7 @@ export async function payForProductSubscription(
     key,
     subscription_id: subscriptionId,
     name: 'Dev Darshan Live Store',
-    description: 'Authorize Dev Darshan Premium subscription',
+    description: '₹1 mandate activation and Dev Darshan Premium subscription',
     prefill: { name: user?.full_name || '', contact: user?.phone || '' },
     theme: { color: '#F59E0B' },
   });

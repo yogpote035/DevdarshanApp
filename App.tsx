@@ -20,6 +20,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  requireNativeComponent,
   ScrollView,
   Share,
   StatusBar,
@@ -251,8 +252,9 @@ const PasswordField = ({
     </Pressable>
   </View>
 );
-const Header = ({ title: _title, onMenu, onLayout }: any) => {
+const Header = ({ title: _title, onMenu, onLayout, safeTop = true }: any) => {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const [branding, setBranding] = useState<any>({});
   useEffect(() => {
     contentApi
@@ -264,7 +266,13 @@ const Header = ({ title: _title, onMenu, onLayout }: any) => {
   }, []);
   const siteName = branding.site_name || 'Dev Darshan Live';
   return (
-    <View style={styles.headerRow} onLayout={onLayout}>
+    <View
+      style={[
+        styles.headerRow,
+        safeTop && { paddingTop: insets.top + 4 },
+      ]}
+      onLayout={onLayout}
+    >
       <View style={styles.brand}>
         {branding.logo ? (
           <ServerImage image={branding.logo} title="Dev Darshan Live logo" style={styles.brandImage} />
@@ -306,6 +314,9 @@ const mediaUrl = (value: any) => {
   return `${API_BASE_URL.replace(/\/api\/?$/, '')}${value.startsWith('/') ? '' : '/'
     }${value}`;
 };
+const NativeGifImage = Platform.OS === 'android'
+  ? requireNativeComponent<any>('ServerGifImage')
+  : null;
 const ServerImage = ({
   image,
   title,
@@ -321,6 +332,17 @@ const ServerImage = ({
   if (!uri) return null;
   if (!/^data:image\/gif/i.test(uri) && !/\.gif(?:[?#]|$)/i.test(uri)) {
     return <Image source={{ uri }} style={style} resizeMode={resizeMode} />;
+  }
+  if (NativeGifImage) {
+    return (
+      <View pointerEvents="none" style={[style, { overflow: 'hidden' }]}>
+        <NativeGifImage
+          uri={uri}
+          resizeMode={resizeMode}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    );
   }
   const objectFit = resizeMode === 'stretch'
     ? 'fill'
@@ -1873,7 +1895,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
                 key={mode}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                accessibilityLabel={isOffer ? 'Free product with recurring Premium plan' : 'Direct product purchase'}
+                accessibilityLabel={isOffer ? 'One rupee product with recurring Premium plan' : 'Direct product purchase'}
                 onPress={() => {
                   setPaymentMode(mode);
                   if (!isOffer) setRecurringConsent(false);
@@ -1883,10 +1905,10 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
                 <View style={styles.checkoutOptionHeader}>
                   <Text style={styles.checkoutOptionTitle}>
                     {isOffer
-                      ? `Free today + plan after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days`
+                      ? `₹1 today + plan after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days`
                       : 'Direct purchase'}
                   </Text>
-                  <Text style={styles.checkoutOptionPrice}>₹{Number(isOffer ? 0 : preview.total || 0).toFixed(2)}</Text>
+                  <Text style={styles.checkoutOptionPrice}>₹{Number(isOffer ? preview?.products?.[0]?.offerFirstCharge || 1 : preview.total || 0).toFixed(2)}</Text>
                 </View>
                 <Text style={styles.checkoutOptionDescription}>
                   {isOffer
@@ -1900,9 +1922,9 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       )}
       {paymentMode === 'subscription_offer' && (
         <View style={styles.recurringNotice}>
-          <Text style={styles.recurringNoticeTitle}>Free product with Autopay mandate</Text>
+          <Text style={styles.recurringNoticeTitle}>₹1 product with Autopay mandate</Text>
           <Text style={styles.recurringNoticeText}>
-            Product charge today: ₹0.00. This checkout only authorizes Autopay. Your bank or Razorpay may display its own authorization requirement on the mandate screen.
+            Product charge today: ₹{Number(preview?.products?.[0]?.offerFirstCharge || 1).toFixed(2)}. This charge authorizes Autopay. Your bank or Razorpay may display its own authorization requirement on the mandate screen.
           </Text>
           <Pressable
             accessibilityRole="checkbox"
@@ -1947,7 +1969,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       <Text style={styles.total}>
         Payable: ₹
         {paymentMode === 'subscription_offer'
-          ? '0.00'
+          ? Number(preview?.products?.[0]?.offerFirstCharge || 1).toFixed(2)
           : preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
       </Text>
       <Button
@@ -2096,6 +2118,7 @@ const getProductRecurringState = (item: any) => {
   return { label: label || 'Pending', tone: 'pending', icon: 'schedule' };
 };
 const Subscription = () => {
+  const [headerHeight, setHeaderHeight] = useState(112);
   const [sub, setSub] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
   const [productSubscriptions, setProductSubscriptions] = useState<any[]>([]);
@@ -2209,10 +2232,12 @@ const Subscription = () => {
     : Number(sub?.SubscriptionPlan?.price ?? sub?.amount ?? 0);
   const formattedExpiry = formatUserDate(sub?.end_date);
   return (
-    <ScrollView
-      style={[styles.screen, styles.stickyScreen]}
-      contentContainerStyle={styles.profileContent}
-    >
+    <View style={styles.mainTabScene}>
+      <ScrollView
+        style={styles.profileScroll}
+        contentContainerStyle={[styles.profileContent, { paddingTop: headerHeight }]}
+        showsVerticalScrollIndicator={false}
+      >
       {loading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.gold} />
@@ -2225,8 +2250,7 @@ const Subscription = () => {
         </View>
       ) : (
         <>
-          <Header />
-          <Text style={styles.hero}>
+          <Text style={[styles.hero, styles.subscriptionHero]}>
             {sub ? 'Premium active' : 'Go premium'}
           </Text>
            <Text style={styles.subtitle}>
@@ -2335,10 +2359,17 @@ const Subscription = () => {
               })}
             </View>
           )}
-          <Button title="Refresh status" secondary onPress={refreshSubscription} />
+          <Button title="Refresh status" onPress={refreshSubscription} />
         </>
       )}
-    </ScrollView>
+      </ScrollView>
+      <View
+        style={styles.subscriptionFixedHeader}
+        onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
+      >
+        <Header />
+      </View>
+    </View>
   );
 };
 const OrderDetails = ({ route, navigation }: any) => {
@@ -3390,16 +3421,90 @@ function MainWithAuth({ setAuthenticated, navigation }: any) {
     />
   );
 }
+function LaunchScreen() {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    let animation: Animated.CompositeAnimation | undefined;
+    AccessibilityInfo.isReduceMotionEnabled().then(reduceMotion => {
+      if (reduceMotion) return;
+      animation = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, {
+            toValue: 1,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulse, {
+            toValue: 0,
+            duration: 900,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      animation.start();
+    });
+    return () => animation?.stop();
+  }, [pulse]);
+
+  const ringStyle = {
+    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.65, 0] }),
+    transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.3] }) }],
+  };
+  const symbolStyle = {
+    transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }],
+  };
+
+  return (
+    <View style={styles.launchScreen} accessibilityLabel="Dev Darshan Live is loading">
+      <View style={styles.launchMarkWrap}>
+        <Animated.View style={[styles.launchPulseRing, ringStyle]} />
+        <Animated.View style={[styles.launchMark, symbolStyle]}>
+          <Text style={styles.launchSymbol}>ॐ</Text>
+        </Animated.View>
+      </View>
+      <Text style={styles.launchTitle}>Dev Darshan Live</Text>
+      <Text style={styles.launchMessage}>Preparing your darshan</Text>
+      <View style={styles.launchDots}>
+        {[0, 1, 2].map(index => (
+          <Animated.View
+            key={index}
+            style={[
+              styles.launchDot,
+              {
+                opacity: pulse.interpolate({
+                  inputRange: [0, 0.5, 1],
+                  outputRange: index === 1 ? [0.3, 1, 0.3] : index === 2 ? [0.3, 0.3, 1] : [1, 0.3, 0.3],
+                }),
+              },
+            ]}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
 function AppContent() {
   const [ready, setReady] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   useEffect(() => {
-    initializeAds().catch(() => { });
+    let mounted = true;
     Keychain.getGenericPassword()
-      .then(c => setAuthenticated(!!c))
+      .then(credentials => { if (mounted) setAuthenticated(!!credentials); })
       .catch(() => setAuthenticated(false))
-      .finally(() => setReady(true));
+      .finally(() => { if (mounted) setReady(true); });
+    return () => { mounted = false; };
   }, []);
+  useEffect(() => {
+    if (!ready) return;
+    // Let navigation draw before initializing the advertising SDK.
+    const task = setTimeout(() => {
+      initializeAds().catch(() => { });
+    }, 1000);
+    return () => clearTimeout(task);
+  }, [ready]);
   useEffect(
     () => setUnauthorizedHandler(() => {
       setAuthenticated(false);
@@ -3408,11 +3513,7 @@ function AppContent() {
     [],
   );
   if (!ready)
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={colors.gold} />
-      </View>
-    );
+    return <LaunchScreen />;
   return (
     <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
@@ -3480,13 +3581,72 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bg,
   },
+  launchScreen: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bg,
+    paddingHorizontal: 24,
+  },
+  launchMarkWrap: {
+    width: 112,
+    height: 112,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  launchPulseRing: {
+    position: 'absolute',
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    borderWidth: 2,
+    borderColor: colors.gold,
+  },
+  launchMark: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.gold,
+    shadowColor: colors.gold,
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  launchSymbol: { color: '#18181B', fontSize: 46, fontWeight: '800' },
+  launchTitle: { color: colors.gold, fontSize: 28, fontWeight: '900', textAlign: 'center' },
+  launchMessage: { color: colors.muted, fontSize: 15, marginTop: 8, textAlign: 'center' },
+  launchDots: { flexDirection: 'row', gap: 8, marginTop: 22 },
+  launchDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.gold },
   mainTabs: { flex: 1, backgroundColor: colors.bg },
   profileMenuOverlay: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0, 0, 0, 0.65)' },
   profileMenuPanel: { width: '78%', maxWidth: 320, backgroundColor: colors.card },
   profileMenuBackdrop: { flex: 1 },
   mainTabScene: { flex: 1, backgroundColor: colors.bg },
-  profileFixedHeader: { paddingHorizontal: 20, paddingTop: 20, backgroundColor: colors.bg, zIndex: 1 },
-  profileScroll: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 20 },
+  profileFixedHeader: {
+    paddingHorizontal: 20,
+    backgroundColor: colors.bg,
+    zIndex: 20,
+    elevation: 8,
+  },
+  subscriptionFixedHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    backgroundColor: colors.bg,
+    zIndex: 30,
+    elevation: 12,
+  },
+  profileScroll: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 20,
+    overflow: 'hidden',
+  },
   mainTabBar: {
     minHeight: 64,
     flexDirection: 'row',
@@ -4509,6 +4669,7 @@ const styles = StyleSheet.create({
   authBrandText: { color: colors.gold, fontSize: 24, fontWeight: '800', flex: 1 },
   headerTitle: { color: colors.text, fontSize: 16, marginTop: 8 },
   hero: { color: colors.text, fontSize: 30, fontWeight: '800', marginTop: 28 },
+  subscriptionHero: { marginTop: 0 },
   subtitle: {
     color: colors.muted,
     fontSize: 16,

@@ -10,5 +10,5 @@ class ScreenOrientationPackage : ReactPackage {
       listOf(ScreenOrientationModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-      emptyList()
+      listOf(ServerGifImageViewManager())
 }

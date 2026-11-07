@@ -6,4 +6,13 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
  *
  * @type {import('@react-native/metro-config').MetroConfig}
  */
-module.exports = mergeConfig(getDefaultConfig(__dirname), {});
+module.exports = mergeConfig(getDefaultConfig(__dirname), {
+  maxWorkers: 2,
+  resolver: {
+    useWatchman: false,
+    blockList: [
+      /[\\/]android[\\/](?:app[\\/])?(?:build|\.cxx|\.gradle)(?:[\\/]|$)/,
+      /[\\/]DevdarshanApp[\\/]release(?:[\\/]|$)/,
+    ],
+  },
+});

@@ -2419,6 +2419,24 @@ const OrderDetails = ({ route, navigation }: any) => {
     ? rawLines.map((line: any, index: number) => index === 0 && orderedProduct && !line.product && !line.Product ? { ...line, product: orderedProduct } : line)
     : orderedProduct ? [{ product: orderedProduct, quantity: 1 }] : [];
   const address = order?.shipping_address || order?.delivery_address || order?.address;
+  const paymentStatus = String(order?.payment_status || '').toLowerCase();
+  const orderStatus = String(order?.status || '').toLowerCase();
+  const statusText = paymentStatus || orderStatus || 'pending';
+  const statusLabel = statusText.replace(/_/g, ' ').toUpperCase();
+  const statusTone = ['paid', 'success', 'captured', 'authorized'].includes(statusText)
+    ? styles.orderStatusPaid
+    : ['failed', 'cancelled', 'canceled'].includes(statusText)
+      ? styles.orderStatusFailed
+      : ['refunded', 'partially_refunded'].includes(statusText)
+        ? styles.orderStatusRefunded
+        : styles.orderStatusPending;
+  const paymentMessage = ['cancelled', 'canceled'].includes(paymentStatus) || ['cancelled', 'canceled'].includes(orderStatus)
+    ? 'Payment cancelled by user'
+    : paymentStatus === 'failed' || orderStatus === 'failed'
+      ? 'Payment failed — retry required'
+      : ['paid', 'success', 'captured', 'authorized'].includes(paymentStatus)
+        ? 'Payment confirmed'
+        : 'Awaiting Razorpay payment confirmation';
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.orderDetailContent}>
       <View style={styles.detailHeader}>
@@ -2431,7 +2449,11 @@ const OrderDetails = ({ route, navigation }: any) => {
         <View style={styles.orderSummaryCard}>
           <Text style={styles.profileEyebrow}>ORDER #{order.order_number || order.id}</Text>
           <Text style={styles.orderDetailTotal}>₹{orderAmount(order).toFixed(2)}</Text>
-          <Text style={styles.orderStatusBadge}>{String(order.status || order.payment_status || 'PAID').toUpperCase()}</Text>
+          <Text style={[styles.orderStatusBadge, statusTone]}>{statusLabel}</Text>
+          <Text style={styles.paymentStatusMessage}>{paymentMessage}</Text>
+          {!!(order.payment_reason || order.failure_reason || order.cancellation_reason) && (
+            <Text style={styles.paymentStatusReason}>{order.payment_reason || order.failure_reason || order.cancellation_reason}</Text>
+          )}
           <Text style={styles.mediaMetaText}>{formatUserDate(order.created_at || order.date)}</Text>
         </View>
         <Text style={styles.section}>Items</Text>
@@ -4378,6 +4400,19 @@ const styles = StyleSheet.create({
   orderStatusFailed: { color: '#f87171', backgroundColor: 'rgba(239,68,68,0.14)' },
   orderStatusRefunded: { color: '#c084fc', backgroundColor: 'rgba(168,85,247,0.14)' },
   orderStatusPending: { color: '#fbbf24', backgroundColor: 'rgba(245,158,11,0.14)' },
+  paymentStatusMessage: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  paymentStatusReason: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 3,
+    textAlign: 'center',
+  },
   orderAmount: {
     color: colors.text,
     fontSize: 12,

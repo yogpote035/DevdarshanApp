@@ -2972,6 +2972,13 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
               activeSection === 'orders'
                 ? (item?.payment_status || item?.status || 'pending').toUpperCase()
                 : '';
+            const badgeTone = badgeText === 'PAID' || badgeText === 'SUCCESS'
+              ? styles.orderStatusPaid
+              : badgeText === 'FAILED' || badgeText === 'CANCELLED'
+                ? styles.orderStatusFailed
+                : badgeText === 'REFUNDED' || badgeText === 'PARTIALLY_REFUNDED'
+                  ? styles.orderStatusRefunded
+                  : styles.orderStatusPending;
             const videoId =
               item?.video_id || item?.videoId || video?.id || video?.video_id;
             const productId =
@@ -3013,7 +3020,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
                 </View>
                 {activeSection === 'orders' && (
                   <View style={styles.orderMeta}>
-                    <Text style={styles.orderStatusBadge}>{badgeText}</Text>
+                    <Text style={[styles.orderStatusBadge, badgeTone]}>{badgeText}</Text>
                     <Text style={styles.orderAmount}>{amountText}</Text>
                   </View>
                 )}
@@ -4367,6 +4374,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     overflow: 'hidden',
   },
+  orderStatusPaid: { color: '#22c55e', backgroundColor: 'rgba(34,197,94,0.14)' },
+  orderStatusFailed: { color: '#f87171', backgroundColor: 'rgba(239,68,68,0.14)' },
+  orderStatusRefunded: { color: '#c084fc', backgroundColor: 'rgba(168,85,247,0.14)' },
+  orderStatusPending: { color: '#fbbf24', backgroundColor: 'rgba(245,158,11,0.14)' },
   orderAmount: {
     color: colors.text,
     fontSize: 12,

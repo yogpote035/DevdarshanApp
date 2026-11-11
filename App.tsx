@@ -2970,7 +2970,7 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
                 : '';
             const badgeText =
               activeSection === 'orders'
-                ? (item?.status || 'PAID').toUpperCase()
+                ? (item?.payment_status || item?.status || 'pending').toUpperCase()
                 : '';
             const videoId =
               item?.video_id || item?.videoId || video?.id || video?.video_id;

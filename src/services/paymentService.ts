@@ -148,11 +148,14 @@ export async function payForSubscription(
       razorpay_signature: result.razorpay_signature,
       plan_id: plan?.id,
     });
-  } catch (checkoutError) {
+  } catch (checkoutError: any) {
     try {
       return await reconcileSubscriptionWithRetry(subscriptionId, plan?.id);
     } catch {
-      throw new Error(getSubscriptionCheckoutError(checkoutError));
+    if (String(checkoutError?.error?.description || checkoutError?.description || checkoutError?.message || '').toLowerCase().includes('cancel')) {
+      throw new Error('Payment cancelled by user.');
+    }
+    throw new Error(getSubscriptionCheckoutError(checkoutError));
     }
   }
 }

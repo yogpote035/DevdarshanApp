@@ -77,6 +77,10 @@ export const orderApi = {
   preview: () => client.post('/orders/preview'),
   create: (payload: object) => client.post('/orders/create', payload),
   verify: (payload: object) => client.post('/orders/payment/verify', payload),
+  cancel: (id: string | number, reason = 'Payment cancelled by user') => client.post(`/orders/${id}/cancel`, { reason }),
+};
+export const storeApi = {
+  list: () => client.get('/stores'),
 };
 export const productSubscriptionApi = {
   list: () => client.get('/product-subscriptions'),

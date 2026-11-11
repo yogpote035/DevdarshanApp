@@ -46,6 +46,7 @@ import {
   contentApi,
   shopApi,
   orderApi,
+  storeApi,
   productSubscriptionApi,
   subscriptionApi,
   setUnauthorizedHandler,
@@ -1781,14 +1782,16 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
   const [preview, setPreview] = useState<any>();
   const [paymentMode, setPaymentMode] = useState<'one_time' | 'subscription_offer'>('one_time');
   const [recurringConsent, setRecurringConsent] = useState(false);
+  const [fulfillmentMode, setFulfillmentMode] = useState<'delivery' | 'store_pickup'>('delivery');
+  const [stores, setStores] = useState<any[]>([]);
+  const [storeId, setStoreId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   useEffect(() => {
-    orderApi
-      .preview()
-      .then(r => {
+    Promise.all([orderApi.preview(), storeApi.list()]).then(([r, storesResponse]) => {
         setPreview(r.data);
+        setStores(storesResponse.data?.stores || []);
         const options = r.data?.availablePaymentOptions || [];
         if (!options.includes('one_time') && options.includes('subscription_offer')) {
           setPaymentMode('subscription_offer');
@@ -1801,7 +1804,11 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     return payForProductSubscription(orderId, setupResponse.data, user);
   };
   const pay = async () => {
-    const validationErrors = validateDeliveryFields(fields);
+    if (fulfillmentMode === 'store_pickup' && !storeId) {
+      setError('Select a store for pickup.');
+      return;
+    }
+    const validationErrors = fulfillmentMode === 'store_pickup' ? {} : validateDeliveryFields(fields);
     if (Object.keys(validationErrors).length) {
       setFieldErrors(validationErrors);
       setError('Correct the highlighted delivery details.');
@@ -1813,10 +1820,13 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
     }
     setLoading(true);
     setError('');
+    let createdOrderId: string | number | undefined;
     try {
       const checkoutPayload = {
         paymentMode,
         recurringConsent: paymentMode === 'subscription_offer' && recurringConsent,
+        fulfillmentMode,
+        storeId: storeId || null,
         shipping: {
           name: fields.full_name.trim(),
           mobile: fields.phone.replace(/[\s-]/g, ''),
@@ -1833,6 +1843,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       ]);
       const user = profileResponse.data?.user || profileResponse.data;
       const order = orderResponse.data?.order || orderResponse.data;
+      createdOrderId = order?.id;
       if (orderResponse.data?.requiresMandate) {
         if (!order?.id) throw new Error('Order ID is missing. Contact support before retrying.');
         await authorizeRecurringPayment(order.id, user);
@@ -1872,6 +1883,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
           ? 'Payment cancelled.'
           : e.response?.data?.message || e.message || 'Payment failed.',
       );
+      if (cancelled && createdOrderId) await orderApi.cancel(createdOrderId).catch(() => null);
       toast(cancelled ? 'Payment cancelled' : 'Payment failed');
     } finally {
       setLoading(false);
@@ -1938,6 +1950,19 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
           </Pressable>
         </View>
       )}
+      <View style={styles.checkoutOptions}>
+        <Text style={styles.sectionTitle}>Fulfillment</Text>
+        {(['delivery', 'store_pickup'] as const).map(mode => (
+          <Pressable key={mode} onPress={() => setFulfillmentMode(mode)} style={[styles.checkoutOption, fulfillmentMode === mode && styles.checkoutOptionSelected]} accessibilityRole="radio" accessibilityState={{ selected: fulfillmentMode === mode }}>
+            <Text style={styles.checkoutOptionTitle}>{mode === 'delivery' ? 'Deliver to my address' : 'Pick up from a store'}</Text>
+          </Pressable>
+        ))}
+        {fulfillmentMode === 'store_pickup' && (stores.length ? stores.map(store => (
+          <Pressable key={String(store.id)} onPress={() => setStoreId(String(store.id))} style={[styles.checkoutOption, storeId === String(store.id) && styles.checkoutOptionSelected]} accessibilityRole="radio" accessibilityState={{ selected: storeId === String(store.id) }}>
+            <Text style={styles.checkoutOptionTitle}>{store.name}</Text><Text style={styles.checkoutOptionDescription}>{store.address || store.city || 'Store pickup location'}</Text>
+          </Pressable>
+        )) : <Text style={styles.muted}>No pickup stores are available right now.</Text>)}
+      </View>
       {Object.entries(fields).map(([key, value]) => {
         const limits: Record<string, number> = { full_name: 80, phone: 13, address: 300, city: 80, state: 80, postal_code: 6 };
         return (

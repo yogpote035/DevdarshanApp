@@ -45,6 +45,7 @@ export const authApi = {
   profile: () => client.get('/auth/profile'),
   updateProfile: (payload: { full_name: string; email: string; address: string; current_password?: string; password?: string }) =>
     client.put('/auth/profile', payload),
+  deleteAccount: (password: string) => client.delete('/auth/account', { data: { password } }),
   forgotPassword: (email: string) =>
     client.post('/auth/forgot-password', { email: email.trim().toLowerCase() }),
   resetPassword: (payload: object) =>

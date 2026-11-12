@@ -10,6 +10,7 @@ import {
   AppState,
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   Animated,
   DeviceEventEmitter,
   Easing,
@@ -2487,6 +2488,8 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileForm, setProfileForm] = useState({ full_name: '', email: '', address: '', current_password: '', password: '' });
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const openProfileEditor = () => {
     setProfileForm({ full_name: user?.full_name || '', email: user?.email || '', address: user?.address || '', current_password: '', password: '' });
     setEditingProfile(true);
@@ -2505,6 +2508,24 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
     } finally {
       setProfileSaving(false);
     }
+  };
+  const deleteAccount = () => {
+    if (!deletePassword) return toast('Enter your current password to delete the account');
+    Alert.alert('Delete account', 'This permanently deletes your account and associated personal data.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete permanently', style: 'destructive', onPress: async () => {
+        setDeletingAccount(true);
+        try {
+          await authApi.deleteAccount(deletePassword);
+          toast('Account deleted');
+          onLogout();
+        } catch (error: any) {
+          toast(apiErrorMessage(error, 'Unable to delete your account.'));
+        } finally {
+          setDeletingAccount(false);
+        }
+      } },
+    ]);
   };
   const [commission, setCommission] = useState<any>({});
   const [orders, setOrders] = useState<any[]>([]);
@@ -2707,6 +2728,9 @@ export const Profile = ({ onLogout, navigation, drawerNavigation }: any) => {
           <TextInput accessibilityLabel="New password" placeholder="New password" placeholderTextColor={colors.muted} value={profileForm.password} onChangeText={password => setProfileForm({ ...profileForm, password })} secureTextEntry style={styles.input} />
           {!!profileForm.password && <><Text style={styles.accountPhone}>Current password</Text><TextInput accessibilityLabel="Current password" placeholder="Current password" placeholderTextColor={colors.muted} value={profileForm.current_password} onChangeText={current_password => setProfileForm({ ...profileForm, current_password })} secureTextEntry style={styles.input} /></>}
           <Button title={profileSaving ? 'Saving...' : 'Save changes'} onPress={saveProfile} disabled={profileSaving} />
+          <Text style={styles.accountPhone}>Delete account</Text>
+          <TextInput accessibilityLabel="Account deletion password" placeholder="Current password" placeholderTextColor={colors.muted} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry style={styles.input} />
+          <Button title={deletingAccount ? 'Deleting...' : 'Delete my account'} onPress={deleteAccount} disabled={deletingAccount} />
         </View>}
       </View>
       <View style={styles.membershipCard}>

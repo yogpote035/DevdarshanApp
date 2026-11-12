@@ -7,6 +7,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
@@ -468,7 +469,7 @@ const openVideoWithAd = async (navigation: any, id: any) => {
 const AdBanner = () => {
   const [showAd, setShowAd] = useState(false);
   useEffect(() => {
-    Promise.all([authApi.profile(), contentApi.settings()]).then(([profileResponse, settingsResponse]) => {
+    const refreshAdEligibility = () => Promise.all([authApi.profile(), contentApi.settings()]).then(([profileResponse, settingsResponse]) => {
       const user = profileResponse.data?.user;
       const settings = settingsResponse.data?.settings;
       const isPremium = Number(user?.plan_id || 1) > 1 &&
@@ -476,6 +477,11 @@ const AdBanner = () => {
         new Date(user.subscription_expiry).getTime() > Date.now();
       setShowAd(!isPremium && Number(settings?.free_user_ads_enabled) === 1);
     }).catch(() => setShowAd(false));
+    refreshAdEligibility();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') refreshAdEligibility();
+    });
+    return () => subscription.remove();
   }, []);
   if (!showAd) return null;
   return <View style={styles.adBanner}><BannerAd unitId={testBannerId} size={BannerAdSize.BANNER} /></View>;

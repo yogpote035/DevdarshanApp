@@ -1,4 +1,4 @@
-package com.devdarshanlive
+package com.livedevdarshan
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule

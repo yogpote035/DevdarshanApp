@@ -1,4 +1,4 @@
-package com.devdarshanlive
+package com.livedevdarshan
 
 import android.widget.ImageView
 import com.bumptech.glide.Glide

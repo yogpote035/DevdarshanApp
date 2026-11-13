@@ -1,4 +1,4 @@
-package com.devdarshanlive
+package com.livedevdarshan
 
 import android.app.PictureInPictureParams
 import android.app.PendingIntent
@@ -17,7 +17,7 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
   companion object {
-    private const val ACTION_OPEN_VIDEO_FULLSCREEN = "com.devdarshanlive.OPEN_VIDEO_FULLSCREEN"
+    private const val ACTION_OPEN_VIDEO_FULLSCREEN = "com.livedevdarshan.OPEN_VIDEO_FULLSCREEN"
   }
 
   var pictureInPictureEnabled = false

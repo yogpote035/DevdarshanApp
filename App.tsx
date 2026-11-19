@@ -16,6 +16,7 @@ import {
   Easing,
   FlatList,
   Image,
+  Linking,
   Modal,
   NativeModules,
   PermissionsAndroid,
@@ -1495,7 +1496,6 @@ const Products = ({ navigation }: any) => {
       ) : (
         <View style={styles.productGrid}>
           {filteredItems.map(item => {
-            const price = item.offer_price ?? item.price;
             const hasOffer =
               item.isOfferAvailable || item.allow_one_rupee_offer;
             return (
@@ -1523,14 +1523,8 @@ const Products = ({ navigation }: any) => {
                         'A devotional product made with care.'}
                     </Text>
                     <Text style={styles.storePrice}>
-                      ₹{Number(price || 0).toFixed(2)}
+                      ₹{hasOffer ? '1.00' : Number(item.price || 0).toFixed(2)}
                     </Text>
-                    {hasOffer && (
-                      <Text style={styles.subscriptionLine}>
-                        ₹{item.recurringAmount || 499}.00 every year after{' '}
-                        {item.trialDays || 7} days
-                      </Text>
-                    )}
                     <View style={styles.stockRow}>
                       <Text style={styles.stockText}>
                         {item.stock > 0
@@ -1803,8 +1797,9 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         setPreview(r.data);
         setStores(storesResponse.data?.stores || []);
         const options = r.data?.availablePaymentOptions || [];
-        if (!options.includes('one_time') && options.includes('subscription_offer')) {
+        if (options.includes('subscription_offer')) {
           setPaymentMode('subscription_offer');
+          setRecurringConsent(true);
         }
       })
       .catch(() => setError('Unable to load checkout preview.'));
@@ -1857,7 +1852,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       if (orderResponse.data?.requiresMandate) {
         if (!order?.id) throw new Error('Order ID is missing. Contact support before retrying.');
         await authorizeRecurringPayment(order.id, user);
-        toast('Autopay authorized. Order confirmed');
+        toast('Order confirmed');
         navigation.navigate('Order', { id: order.id });
         return;
       }
@@ -1934,30 +1929,12 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
                 </View>
                 <Text style={styles.checkoutOptionDescription}>
                   {isOffer
-                    ? `Authorize one Autopay mandate. The product is confirmed after authentication; ₹${Number(preview?.products?.[0]?.recurringAmount || 0).toFixed(2)} is charged after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days and each selected plan cycle until cancelled.`
+                    ? `₹1 product offer. The selected plan starts after ${preview?.products?.[0]?.product?.subscription_trial_days || 30} days.`
                     : 'Pay the full product amount once.'}
                 </Text>
               </Pressable>
             );
           })}
-        </View>
-      )}
-      {paymentMode === 'subscription_offer' && (
-        <View style={styles.recurringNotice}>
-          <Text style={styles.recurringNoticeTitle}>₹1 product with Autopay mandate</Text>
-          <Text style={styles.recurringNoticeText}>
-            Product charge today: ₹{Number(preview?.products?.[0]?.offerFirstCharge || 1).toFixed(2)}. This charge authorizes Autopay. Your bank or Razorpay may display its own authorization requirement on the mandate screen.
-          </Text>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: recurringConsent }}
-            accessibilityLabel="Authorize recurring subscription after the introductory period"
-            onPress={() => setRecurringConsent(value => !value)}
-            style={styles.consentRow}
-          >
-            <MaterialIcons name={recurringConsent ? 'check-box' : 'check-box-outline-blank'} size={26} color={colors.gold} />
-            <Text style={styles.consentText}>I understand and authorize recurring charges after the introductory period. I can cancel from My Subscriptions.</Text>
-          </Pressable>
         </View>
       )}
       <View style={styles.checkoutOptions}>
@@ -1969,7 +1946,19 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
         ))}
         {fulfillmentMode === 'store_pickup' && (stores.length ? stores.map(store => (
           <Pressable key={String(store.id)} onPress={() => setStoreId(String(store.id))} style={[styles.checkoutOption, storeId === String(store.id) && styles.checkoutOptionSelected]} accessibilityRole="radio" accessibilityState={{ selected: storeId === String(store.id) }}>
-            <Text style={styles.checkoutOptionTitle}>{store.name}</Text><Text style={styles.checkoutOptionDescription}>{store.address || store.city || 'Store pickup location'}</Text>
+            <Text style={styles.checkoutOptionTitle}>{store.name}</Text>
+            <Text style={styles.checkoutOptionDescription}>{store.address || store.city || 'Store pickup location'}</Text>
+            {store.map_url && (
+              <Pressable
+                onPress={() => Linking.openURL(store.map_url).catch(() => toast('Unable to open map location'))}
+                accessibilityRole="link"
+                accessibilityLabel={`Open map location for ${store.name}`}
+                style={styles.storeMapLink}
+              >
+                <MaterialIcons name="location-on" size={16} color={colors.gold} />
+                <Text style={styles.storeMapLinkText}>Open map location</Text>
+              </Pressable>
+            )}
           </Pressable>
         )) : <Text style={styles.muted}>No pickup stores are available right now.</Text>)}
       </View>
@@ -2008,7 +1997,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
           : preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
       </Text>
       <Button
-        title={paymentMode === 'subscription_offer' ? 'Authorize Autopay & Confirm Order' : 'Pay securely with Razorpay'}
+        title={paymentMode === 'subscription_offer' ? 'Confirm ₹1 Order' : 'Pay securely with Razorpay'}
         loading={loading}
         onPress={pay}
       />
@@ -3956,6 +3945,8 @@ const styles = StyleSheet.create({
   checkoutOptionTitle: { color: colors.text, fontSize: 15, fontWeight: '800', flex: 1 },
   checkoutOptionPrice: { color: colors.gold, fontSize: 15, fontWeight: '900' },
   checkoutOptionDescription: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 5 },
+  storeMapLink: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10, alignSelf: 'flex-start' },
+  storeMapLinkText: { color: colors.gold, fontSize: 13, fontWeight: '800' },
   recurringNotice: { borderWidth: 1, borderColor: '#92400E', borderRadius: 14, padding: 14, marginBottom: 16, backgroundColor: '#241A10' },
   recurringNoticeTitle: { color: colors.gold, fontSize: 15, fontWeight: '900' },
   recurringNoticeText: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 7 },

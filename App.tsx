@@ -1731,7 +1731,7 @@ const Cart = ({ navigation }: any) => {
               <View style={styles.summaryRow}>
                 <Text style={styles.muted}>Subtotal</Text>
                 <Text style={styles.summaryValue}>
-                  ₹1.00
+                  ₹{items.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0).toFixed(2)}
                 </Text>
               </View>
               <View style={styles.summaryRow}>
@@ -1742,7 +1742,7 @@ const Cart = ({ navigation }: any) => {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryTotalLabel}>Total</Text>
                 <Text style={styles.summaryTotal}>
-                  ₹1.00
+                  ₹{items.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0).toFixed(2)}
                 </Text>
               </View>
               <Button
@@ -1986,7 +1986,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       <Text style={styles.total}>
         Payable: ₹
         {paymentMode === 'subscription_offer'
-          ? Number(preview?.products?.[0]?.offerFirstCharge || 1).toFixed(2)
+          ? Number(preview?.offerSubtotal || preview?.products?.[0]?.offerFirstCharge || 1).toFixed(2)
           : preview?.total || preview?.grandTotal || preview?.subtotal || '—'}
       </Text>
       <Button

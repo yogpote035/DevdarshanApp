@@ -3920,11 +3920,6 @@ const styles = StyleSheet.create({
   checkoutOptionDescription: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 5 },
   storeMapLink: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10, alignSelf: 'flex-start' },
   storeMapLinkText: { color: colors.gold, fontSize: 13, fontWeight: '800' },
-  recurringNotice: { borderWidth: 1, borderColor: '#92400E', borderRadius: 14, padding: 14, marginBottom: 16, backgroundColor: '#241A10' },
-  recurringNoticeTitle: { color: colors.gold, fontSize: 15, fontWeight: '900' },
-  recurringNoticeText: { color: colors.text, fontSize: 13, lineHeight: 20, marginTop: 7 },
-  consentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 48, marginTop: 12, paddingVertical: 4 },
-  consentText: { color: colors.text, fontSize: 13, lineHeight: 20, flex: 1 },
   cartItem: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -18,21 +18,21 @@ export function getSubscriptionCheckoutError(error: any) {
     searchableError.includes('card_mandate_not_active') ||
     searchableError.includes('card mandate is not active')
   ) {
-    return 'This card\'s bank does not support recurring mandates. Use UPI Autopay or another card enabled for recurring payments.';
+    return 'This card is not enabled for the required payment authorization. Use UPI or another card.';
   }
   if (
     searchableError.includes('card_not_enrolled') ||
     searchableError.includes('not enrolled')
   ) {
-    return 'This card is not enabled for recurring payments. Enable online recurring payments with your bank, or use UPI Autopay or another card.';
+    return 'This card is not enabled for the required payment authorization. Enable online payments with your bank, or use another card.';
   }
   if (searchableError.includes('cancel')) {
-    return 'Autopay setup was cancelled. No subscription was activated.';
+    return 'Payment authorization was cancelled. No subscription was activated.';
   }
   if (searchableError.includes('timeout')) {
-    return 'The bank took too long to confirm Autopay. Check the bank or UPI app, then try again.';
+    return 'The bank took too long to confirm payment authorization. Check your bank or UPI app, then try again.';
   }
-  return description || 'Autopay authorization was not completed. No subscription was activated.';
+  return description || 'Payment authorization was not completed. No subscription was activated.';
 }
 
 async function reconcileSubscriptionWithRetry(
@@ -187,7 +187,7 @@ export async function payForProductSubscription(
     key,
     subscription_id: subscriptionId,
     name: 'Dev Darshan Live Store',
-    description: '₹1 mandate activation and Dev Darshan Premium subscription',
+    description: '₹1 introductory offer',
     prefill: { name: user?.full_name || '', contact: user?.phone || '' },
     theme: { color: '#F59E0B' },
   });

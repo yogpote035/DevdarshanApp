@@ -1676,27 +1676,7 @@ const Cart = ({ navigation }: any) => {
                     {item.product?.name || 'Product'}
                   </Text>
                   <Text style={styles.muted}>₹1.00 each</Text>
-                  <View style={styles.quantityRow}>
-                    <Pressable
-                      disabled={busyItem === item.id}
-                      onPress={() =>
-                        updateQuantity(item.id, Math.max(1, item.quantity - 1))
-                      }
-                      style={styles.quantityButton}
-                    >
-                      <Text style={styles.quantityButtonText}>−</Text>
-                    </Pressable>
-                    <Text style={styles.quantityText}>
-                      {busyItem === item.id ? '...' : item.quantity}
-                    </Text>
-                    <Pressable
-                      disabled={busyItem === item.id}
-                      onPress={() => updateQuantity(item.id, item.quantity + 1)}
-                      style={styles.quantityButton}
-                    >
-                      <Text style={styles.quantityButtonText}>+</Text>
-                    </Pressable>
-                  </View>
+                  <Text style={styles.muted}>Quantity: 1</Text>
                 </View>
                 <View style={styles.cartItemRight}>
                   <Pressable

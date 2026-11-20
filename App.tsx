@@ -1675,10 +1675,7 @@ const Cart = ({ navigation }: any) => {
                   <Text numberOfLines={1} style={styles.cardTitle}>
                     {item.product?.name || 'Product'}
                   </Text>
-                  <Text style={styles.muted}>
-                    ₹{Number(item.price || item.product?.price || 0).toFixed(2)}{' '}
-                    each
-                  </Text>
+                  <Text style={styles.muted}>₹1.00 each</Text>
                   <View style={styles.quantityRow}>
                     <Pressable
                       disabled={busyItem === item.id}
@@ -1713,11 +1710,7 @@ const Cart = ({ navigation }: any) => {
                     />
                   </Pressable>
                   <Text style={styles.cartItemTotal}>
-                    ₹
-                    {Number(
-                      item.itemTotal ||
-                      Number(item.price || 0) * Number(item.quantity || 0),
-                    ).toFixed(2)}
+                    ₹{Number(item.quantity || 0).toFixed(2)}
                   </Text>
                 </View>
               </View>
@@ -1738,7 +1731,7 @@ const Cart = ({ navigation }: any) => {
               <View style={styles.summaryRow}>
                 <Text style={styles.muted}>Subtotal</Text>
                 <Text style={styles.summaryValue}>
-                  ₹{Number(cart.subtotal || 0).toFixed(2)}
+                  ₹1.00
                 </Text>
               </View>
               <View style={styles.summaryRow}>
@@ -1749,7 +1742,7 @@ const Cart = ({ navigation }: any) => {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryTotalLabel}>Total</Text>
                 <Text style={styles.summaryTotal}>
-                  ₹{Number(cart.total || cart.subtotal || 0).toFixed(2)}
+                  ₹1.00
                 </Text>
               </View>
               <Button
@@ -1904,7 +1897,7 @@ const RazorpayCheckoutScreen = ({ navigation }: any) => {
       <Text style={styles.subtitle}>Your payment is secured by Razorpay.</Text>
       {Array.isArray(preview?.availablePaymentOptions) && (
         <View style={styles.checkoutOptions}>
-          {preview.availablePaymentOptions.map((mode: 'one_time' | 'subscription_offer') => {
+          {preview.availablePaymentOptions.filter((mode: string) => mode === 'subscription_offer').map((mode: 'one_time' | 'subscription_offer') => {
             const selected = paymentMode === mode;
             const isOffer = mode === 'subscription_offer';
             return (

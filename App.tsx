@@ -1357,6 +1357,7 @@ const Products = ({ navigation }: any) => {
   const buyNow = async (item: any) => {
     setAddingProduct(Number(item.id));
     try {
+      await shopApi.clear();
       await shopApi.add(Number(item.id));
       navigation.navigate('Checkout');
     } catch {

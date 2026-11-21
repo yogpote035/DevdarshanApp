@@ -1354,11 +1354,11 @@ const Products = ({ navigation }: any) => {
       (!featuredOnly || Boolean(item.featured))
     );
   });
-  const addToCart = async (item: any) => {
+  const buyNow = async (item: any) => {
     setAddingProduct(Number(item.id));
     try {
       await shopApi.add(Number(item.id));
-      toast('Product added to cart');
+      navigation.navigate('Checkout');
     } catch {
       toast('Unable to add product');
     } finally {
@@ -1380,13 +1380,6 @@ const Products = ({ navigation }: any) => {
           <Text style={styles.eyebrow}>STORE</Text>
           <Text style={styles.storeTitle}>Devotional Products</Text>
         </View>
-        <Pressable
-          onPress={() => navigation.navigate('Cart')}
-          style={styles.cartButton}
-        >
-          <MaterialIcons name="shopping-cart" size={17} color={colors.gold} />
-          <Text style={styles.cartButtonText}>View Cart</Text>
-        </Pressable>
       </View>
       <View style={styles.filterPanel}>
         <View style={styles.searchBox}>
@@ -1540,19 +1533,19 @@ const Products = ({ navigation }: any) => {
                 <View style={styles.productActions}>
                   <Pressable
                     disabled={item.stock === 0 || addingProduct === item.id}
-                    onPress={() => addToCart(item)}
+                    onPress={() => buyNow(item)}
                     style={[
                       styles.addButton,
                       item.stock === 0 && styles.disabledButton,
                     ]}
                   >
                     <MaterialIcons
-                      name="shopping-cart"
+                      name="flash-on"
                       size={16}
                       color="#18181B"
                     />
                     <Text style={styles.addButtonText}>
-                      {addingProduct === item.id ? 'Adding...' : 'Add to Cart'}
+                      {addingProduct === item.id ? 'Opening...' : 'Buy Now'}
                     </Text>
                   </Pressable>
                   <Pressable
